@@ -44,7 +44,7 @@
     <string name="ytm_close_to_tray">Hide to tray on close</string>
     <string name="ytm_close_to_tray_summary">Keep playing in the background when the window is closed</string>
     <string name="ytm_desktop_lyrics">Desktop lyrics</string>
-    <string name="ytm_desktop_lyrics_summary">Show the current lyric line in a floating window on top of other apps. Hover it to move it, lock it or close it</string>
+    <string name="ytm_desktop_lyrics_summary">Show the current lyric line on your desktop, behind your other windows. Hover it to move it, lock it or close it</string>
     <string name="ytm_show_desktop_lyrics">Show desktop lyrics</string>
     <string name="ytm_hide_desktop_lyrics">Hide desktop lyrics</string>
     <string name="ytm_unlock_desktop_lyrics">Unlock desktop lyrics</string>
