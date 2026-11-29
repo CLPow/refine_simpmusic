@@ -61,9 +61,12 @@ import com.maxrave.simpmusic.ui.icon.SkipPrevious
 import com.maxrave.simpmusic.ui.theme.fontFamily
 import com.maxrave.simpmusic.viewModel.SharedViewModel
 import com.maxrave.simpmusic.viewModel.UIEvent
+import com.sun.jna.CallbackReference
+import com.sun.jna.Native
 import com.sun.jna.Pointer
 import com.sun.jna.platform.win32.User32
 import com.sun.jna.platform.win32.WinDef
+import com.sun.jna.platform.win32.WinUser
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.debounce
@@ -106,7 +109,6 @@ fun DesktopLyricsWindow(
                 type = java.awt.Window.Type.UTILITY
                 isUndecorated = true
                 isTransparent = true
-                isAlwaysOnTop = true
                 focusableWindowState = false
                 isResizable = false
                 title = "Lyrics"
@@ -121,8 +123,13 @@ fun DesktopLyricsWindow(
                 )
             }
         },
-        dispose = ComposeWindow::dispose,
+        dispose = {
+            it.dispose()
+            desktopWndProc = null
+            previousDesktopWndProc = null
+        },
     ) {
+        LaunchedEffect(Unit) { pinToDesktop(window) }
         LaunchedEffect(isLocked) { setClickThrough(window, isLocked) }
         var hovered by remember { mutableStateOf(false) }
         val showChrome = hovered && !isLocked
@@ -289,5 +296,43 @@ private fun setClickThrough(
         val style = User32.INSTANCE.GetWindowLong(hwnd, GWL_EXSTYLE) or WS_EX_NOACTIVATE
         val next = if (enabled) style or WS_EX_TRANSPARENT or WS_EX_LAYERED else style and WS_EX_TRANSPARENT.inv()
         User32.INSTANCE.SetWindowLong(hwnd, GWL_EXSTYLE, next)
+    }
+}
+
+private const val GWLP_WNDPROC = -4
+private const val WM_WINDOWPOSCHANGING = 0x0046
+private const val SWP_NOSIZE = 0x0001
+private const val SWP_NOMOVE = 0x0002
+private const val SWP_NOZORDER = 0x0004
+private const val SWP_NOACTIVATE = 0x0010
+private val HWND_BOTTOM = WinDef.HWND(Pointer(1))
+
+private var desktopWndProc: WinUser.WindowProc? = null
+private var previousDesktopWndProc: Pointer? = null
+
+private fun pinToDesktop(window: ComposeWindow) {
+    if (!WindowsIntegration.isWindows) return
+    runCatching {
+        val hwnd = WinDef.HWND(Pointer(window.windowHandle))
+        if (desktopWndProc == null) {
+            val proc =
+                WinUser.WindowProc { h, msg, wParam, lParam ->
+                    if (msg == WM_WINDOWPOSCHANGING && lParam.toLong() != 0L) {
+                        val pos = Pointer(lParam.toLong())
+                        val flagsOffset = 2L * Native.POINTER_SIZE + 16
+                        pos.setPointer(Native.POINTER_SIZE.toLong(), HWND_BOTTOM.pointer)
+                        pos.setInt(flagsOffset, pos.getInt(flagsOffset) and SWP_NOZORDER.inv())
+                    }
+                    val previous = previousDesktopWndProc
+                    if (previous == null) {
+                        User32.INSTANCE.DefWindowProc(h, msg, wParam, lParam)
+                    } else {
+                        User32.INSTANCE.CallWindowProc(previous, h, msg, wParam, lParam)
+                    }
+                }
+            desktopWndProc = proc
+            previousDesktopWndProc = User32.INSTANCE.SetWindowLongPtr(hwnd, GWLP_WNDPROC, CallbackReference.getFunctionPointer(proc))
+        }
+        User32.INSTANCE.SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE)
     }
 }
