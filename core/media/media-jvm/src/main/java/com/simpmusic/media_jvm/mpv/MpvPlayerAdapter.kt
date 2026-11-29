@@ -1043,7 +1043,15 @@ class MpvPlayerAdapter(
                     setupPlayerEventsInternal(player)
                     player.applyPlaybackLevels()
 
+                    // Read and cleared unconditionally so a request for a track that never loads cannot linger.
+                    val deferred = pendingSeek?.takeIf { it.first == index }?.second
+                    pendingSeek = null
+                    val resumeAt = (deferred ?: startPositionMs).coerceAtLeast(0L)
+                    confirmFromMs = resumeAt
+                    playbackConfirmed = false
+
                     if (cachedPrecache != null) {
+                        if (resumeAt > 0) player.seekTo(resumeAt)
                         if (shouldPlay) {
                             player.play()
                         }
@@ -1051,25 +1059,14 @@ class MpvPlayerAdapter(
                     } else {
                         val source = resolvedSource
                         if (source != null) {
-                            player.loadFile(buildPlaybackUrl(source), startPaused = !shouldPlay)
+                            player.loadFile(buildPlaybackUrl(source), startPaused = !shouldPlay, startMs = resumeAt)
                         } else {
                             Logger.e(TAG, "resolvedSource is null — should not happen")
                             transitionToState(InternalState.ERROR)
                             return@launch
                         }
                     }
-
-                    // Read and cleared unconditionally so a request for a track that never loads cannot linger.
-                    val deferred = pendingSeek?.takeIf { it.first == index }?.second
-                    pendingSeek = null
-                    val resumeAt = deferred ?: startPositionMs
-                    confirmFromMs = resumeAt.coerceAtLeast(0L)
-                    playbackConfirmed = false
-                    if (resumeAt > 0) {
-                        delay(100)
-                        player.seekTo(resumeAt)
-                        cachedPosition = resumeAt
-                    }
+                    if (resumeAt > 0) cachedPosition = resumeAt
 
                     transitionToState(InternalState.READY)
 

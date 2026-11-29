@@ -56,6 +56,7 @@ import com.maxrave.simpmusic.ui.navigation.destination.list.PlaylistDestination
 import com.maxrave.simpmusic.ui.navigation.graph.AppNavigationGraph
 import com.maxrave.simpmusic.ui.screen.DesktopPlayerBar
 import com.maxrave.simpmusic.ui.screen.MiniPlayer
+import com.maxrave.simpmusic.ui.screen.player.NowPlayingPanel
 import com.maxrave.simpmusic.ui.screen.player.NowPlayingScreen
 import com.maxrave.simpmusic.ui.theme.AppTheme
 import com.maxrave.simpmusic.ui.theme.ForceDarkContent
@@ -231,6 +232,7 @@ fun App(viewModel: SharedViewModel = koinInject()) {
     }
 
     val isWide = windowSize.isWidthAtLeastBreakpoint(WIDTH_DP_MEDIUM_LOWER_BOUND) || getPlatform() == Platform.Desktop
+    val inWindowPlayer = getPlatform() == Platform.Desktop
 
     AppTheme {
       CompositionLocalProvider(LocalWideLayout provides isWide) {
@@ -238,7 +240,7 @@ fun App(viewModel: SharedViewModel = koinInject()) {
             containerColor = MaterialTheme.colorScheme.background,
             bottomBar = {
                 if (isWide) {
-                    AnimatedVisibility(isShowMiniPlayer, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
+                    AnimatedVisibility(isShowMiniPlayer && !(inWindowPlayer && isShowNowPlaylistScreen), enter = slideInVertically { it }, exit = slideOutVertically { it }) {
                         DesktopPlayerBar(navController = navController, onOpenPlayer = { isShowNowPlaylistScreen = true })
                     }
                 } else {
@@ -280,7 +282,15 @@ fun App(viewModel: SharedViewModel = koinInject()) {
                     }
                 }
 
-                if (isShowNowPlaylistScreen) {
+                if (inWindowPlayer) {
+                    AnimatedVisibility(isShowNowPlaylistScreen, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
+                        ForceDarkContent {
+                            NowPlayingPanel(navController = navController) {
+                                isShowNowPlaylistScreen = false
+                            }
+                        }
+                    }
+                } else if (isShowNowPlaylistScreen) {
                     ForceDarkContent {
                         NowPlayingScreen(navController = navController) {
                             isShowNowPlaylistScreen = false

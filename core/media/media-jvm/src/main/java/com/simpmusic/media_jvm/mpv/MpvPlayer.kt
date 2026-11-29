@@ -317,9 +317,11 @@ class MpvPlayer private constructor(
     fun loadFile(
         url: String,
         startPaused: Boolean,
+        startMs: Long = 0L,
     ) {
         if (isReleased) return
         setPropertyString("pause", if (startPaused) "yes" else "no")
+        setPropertyString("start", if (startMs > 0) String.format(java.util.Locale.ROOT, "%.3f", startMs / 1000.0) else "none")
         command("loadfile", url, "replace")
     }
 

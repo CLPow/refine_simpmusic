@@ -1208,7 +1208,7 @@ internal class ExoPlayerAdapter(
                         }
                         Logger.d(TAG, "Creating new player for $videoId")
                         player = createExoPlayerInstance()
-                        player.setMediaItem(mediaItem.toMedia3MediaItem())
+                        player.setMediaItem(mediaItem.toMedia3MediaItem(), startPositionMs.coerceAtLeast(0L))
                         player.prepare()
                     }
 
@@ -1239,7 +1239,7 @@ internal class ExoPlayerAdapter(
                     player.skipSilenceEnabled = internalSkipSilence
 
                     if (startPositionMs > 0) {
-                        player.seekTo(startPositionMs)
+                        if (cachedPlayerEntry != null && player === cachedPlayerEntry.player) player.seekTo(startPositionMs)
                         cachedPosition = startPositionMs
                     }
 

@@ -4,8 +4,13 @@ package com.maxrave.simpmusic.ui.screen.player
 
 import androidx.compose.animation.Animatable
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -31,6 +36,7 @@ import androidx.navigation.NavController
 import com.kmpalette.rememberPaletteState
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.logger.Logger
+import com.maxrave.simpmusic.expect.ui.PlatformBackHandler
 import com.maxrave.simpmusic.extension.getColorFromPalette
 import com.maxrave.simpmusic.ui.component.AddToPlaylistModalBottomSheet
 import com.maxrave.simpmusic.ui.component.NowPlayingBottomSheet
@@ -98,6 +104,29 @@ fun NowPlayingScreen(
             onDismiss = {
                 hideSheet()
             },
+        )
+    }
+}
+
+@Composable
+fun NowPlayingPanel(
+    sharedViewModel: SharedViewModel = koinInject(),
+    navController: NavController,
+    onDismiss: () -> Unit = {},
+) {
+    PlatformBackHandler { onDismiss() }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+    ) {
+        NowPlayingScreenContent(
+            sharedViewModel = sharedViewModel,
+            navController = navController,
+            isExpanded = true,
+            dismissIcon = SimpIcons.KeyboardArrowDown,
+            onDismiss = onDismiss,
         )
     }
 }
