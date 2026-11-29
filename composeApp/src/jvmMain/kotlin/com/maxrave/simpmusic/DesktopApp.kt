@@ -6,6 +6,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import com.maxrave.simpmusic.desktop.DesktopSettings
+import com.maxrave.simpmusic.desktop.DesktopLyricsWindow
 import com.maxrave.simpmusic.desktop.WindowsIntegration
 import androidx.compose.foundation.LocalScrollbarStyle
 import androidx.compose.foundation.layout.Column
@@ -96,6 +97,9 @@ import androidx.compose.ui.input.key.type
 import simpmusic.composeapp.generated.resources.ytm_next
 import simpmusic.composeapp.generated.resources.ytm_play_pause
 import simpmusic.composeapp.generated.resources.ytm_previous
+import simpmusic.composeapp.generated.resources.ytm_show_desktop_lyrics
+import simpmusic.composeapp.generated.resources.ytm_hide_desktop_lyrics
+import simpmusic.composeapp.generated.resources.ytm_unlock_desktop_lyrics
 
 private val DEEP_LINK_ARG = Regex("^[A-Za-z][A-Za-z0-9+.\\-]*://.+")
 
@@ -246,6 +250,12 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
         val trayPlayPause = stringResource(Res.string.ytm_play_pause)
         val trayNext = stringResource(Res.string.ytm_next)
         val trayPrevious = stringResource(Res.string.ytm_previous)
+        val trayShowLyrics = stringResource(Res.string.ytm_show_desktop_lyrics)
+        val trayHideLyrics = stringResource(Res.string.ytm_hide_desktop_lyrics)
+        val trayUnlockLyrics = stringResource(Res.string.ytm_unlock_desktop_lyrics)
+        val desktopLyricsOn by dataStore.getString(DesktopSettings.DESKTOP_LYRICS).collectAsState(null)
+        val desktopLyricsLocked by dataStore.getString(DesktopSettings.DESKTOP_LYRICS_LOCKED).collectAsState(null)
+        val trayScope = androidx.compose.runtime.rememberCoroutineScope()
         val nowPlayingData by sharedViewModel.nowPlayingScreenData.collectAsState()
         val nowPlayingTitle = nowPlayingData.nowPlayingTitle
         val nowPlayingArtist = nowPlayingData.artistName
@@ -287,6 +297,20 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
                 Item(trayPrevious) { sharedViewModel.onUIEvent(UIEvent.Previous) }
                 Divider()
             }
+            if (desktopLyricsOn == DataStoreManager.TRUE) {
+                if (desktopLyricsLocked == DataStoreManager.TRUE) {
+                    Item(trayUnlockLyrics) {
+                        trayScope.launch { dataStore.putString(DesktopSettings.DESKTOP_LYRICS_LOCKED, DataStoreManager.FALSE) }
+                    }
+                }
+                Item(trayHideLyrics) {
+                    trayScope.launch { dataStore.putString(DesktopSettings.DESKTOP_LYRICS, DataStoreManager.FALSE) }
+                }
+            } else {
+                Item(trayShowLyrics) {
+                    trayScope.launch { dataStore.putString(DesktopSettings.DESKTOP_LYRICS, DataStoreManager.TRUE) }
+                }
+            }
             if (!isVisible) {
                 Item(openAppString) {
                     DesktopRestoreSignal.request()
@@ -298,6 +322,7 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
                 exitApplication()
             }
         }
+        DesktopLyricsWindow(sharedViewModel, dataStore)
         val isVM =
             remember {
                 cachedVirtualMachine() ?: isVmProbe.get()

@@ -109,6 +109,8 @@ import simpmusic.composeapp.generated.resources.ytm_allow_external_start
 import simpmusic.composeapp.generated.resources.ytm_allow_external_start_summary
 import simpmusic.composeapp.generated.resources.ytm_sponsorblock
 import simpmusic.composeapp.generated.resources.ytm_car_lyrics
+import simpmusic.composeapp.generated.resources.ytm_desktop_lyrics
+import simpmusic.composeapp.generated.resources.ytm_desktop_lyrics_summary
 import simpmusic.composeapp.generated.resources.ytm_car_lyrics_summary
 import simpmusic.composeapp.generated.resources.ytm_sponsorblock_summary
 import simpmusic.composeapp.generated.resources.ytm_stream_wifi_only
@@ -316,6 +318,14 @@ fun SettingScreen(
                             checked = closeToTray != DataStoreManager.FALSE,
                         ) {
                             scope.launch { dataStoreManager.putString(DesktopSettings.CLOSE_TO_TRAY, if (it) DataStoreManager.TRUE else DataStoreManager.FALSE) }
+                        }
+                        val desktopLyrics by dataStoreManager.getString(DesktopSettings.DESKTOP_LYRICS).collectAsStateWithLifecycle(null)
+                        SwitchRow(
+                            title = stringResource(Res.string.ytm_desktop_lyrics),
+                            summary = stringResource(Res.string.ytm_desktop_lyrics_summary),
+                            checked = desktopLyrics == DataStoreManager.TRUE,
+                        ) {
+                            scope.launch { dataStoreManager.putString(DesktopSettings.DESKTOP_LYRICS, if (it) DataStoreManager.TRUE else DataStoreManager.FALSE) }
                         }
                     }
                 }
