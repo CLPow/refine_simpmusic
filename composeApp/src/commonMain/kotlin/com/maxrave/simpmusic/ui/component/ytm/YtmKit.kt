@@ -1211,7 +1211,12 @@ class YtmSnackbarMessage(
     val text: String,
     val actionLabel: String?,
     val onAction: (() -> Unit)?,
-)
+    val shownAtMs: Long = kotlin.time.Clock.System.now().toEpochMilliseconds(),
+) {
+    val durationMs: Long get() = if (actionLabel != null) SNACKBAR_ACTION_MS else SNACKBAR_MS
+
+    fun remainingMs(): Long = durationMs - (kotlin.time.Clock.System.now().toEpochMilliseconds() - shownAtMs)
+}
 
 object YtmSnackbars {
     private val hostKeys = MutableStateFlow<List<Any>>(emptyList())
@@ -1235,7 +1240,10 @@ object YtmSnackbars {
 
     internal fun attach(key: Any) = hostKeys.update { it + key }
 
-    internal fun detach(key: Any) = hostKeys.update { it - key }
+    internal fun detach(key: Any) {
+        hostKeys.update { it - key }
+        if (hostKeys.value.isEmpty()) message.value = null
+    }
 }
 
 fun ytmToast(message: String) {
@@ -1301,8 +1309,13 @@ fun YtmSnackbarHost(modifier: Modifier = Modifier) {
     var shown by remember { mutableStateOf<YtmSnackbarMessage?>(null) }
     LaunchedEffect(mine) {
         val message = mine ?: return@LaunchedEffect
+        val remaining = message.remainingMs()
+        if (remaining <= 0) {
+            YtmSnackbars.dismiss(message)
+            return@LaunchedEffect
+        }
         shown = message
-        delay(if (message.actionLabel != null) SNACKBAR_ACTION_MS else SNACKBAR_MS)
+        delay(remaining)
         YtmSnackbars.dismiss(message)
     }
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {

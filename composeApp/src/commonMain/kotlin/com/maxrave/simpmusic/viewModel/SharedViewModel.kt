@@ -100,6 +100,8 @@ import simpmusic.composeapp.generated.resources.updated
 import kotlin.reflect.KClass
 
 @OptIn(ExperimentalCoroutinesApi::class)
+private const val SHOW_LOOKUP_TIMEOUT_MS = 4_000L
+
 class SharedViewModel(
     private val dataStoreManager: DataStoreManager,
     private val streamRepository: StreamRepository,
@@ -125,14 +127,20 @@ class SharedViewModel(
         viewModelScope.launch { startEpisodeQueue(list, index, podcastId, podcastTitle) }
     }
 
+    private var episodeJob: kotlinx.coroutines.Job? = null
+
     fun playEpisodeFromShow(start: PodcastEpisode) {
+        episodeJob?.cancel()
         val showId = start.podcastId
         if (showId == null) {
             playEpisodes(emptyList(), start)
             return
         }
-        viewModelScope.launch {
-            val show = runCatching { (podcastRepository.getPodcast(showId).first() as? Resource.Success)?.data }.getOrNull()
+        episodeJob = viewModelScope.launch {
+            val show =
+                kotlinx.coroutines.withTimeoutOrNull(SHOW_LOOKUP_TIMEOUT_MS) {
+                    runCatching { (podcastRepository.getPodcast(showId).first() as? Resource.Success)?.data }.getOrNull()
+                }
             val episodes = show?.episodes.orEmpty()
             val index = episodes.indexOfFirst { it.videoId == start.videoId }
             if (show != null && index >= 0) {
