@@ -13,6 +13,7 @@ import com.maxrave.domain.data.model.podcast.toEntity
 import com.maxrave.domain.repository.PodcastRepository
 import com.maxrave.domain.utils.Resource
 import com.maxrave.kotlinytmusicscraper.YouTube
+import com.maxrave.kotlinytmusicscraper.models.response.BrowseResponse
 import com.maxrave.logger.Logger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -21,13 +22,22 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 
+internal fun interface PodcastBrowse {
+    suspend fun browse(
+        browseId: String?,
+        continuation: String?,
+    ): Result<BrowseResponse>
+}
+
+internal fun YouTube.podcastBrowse() = PodcastBrowse { browseId, continuation -> customQuery(browseId = browseId, continuation = continuation) }
+
 internal class PodcastRepositoryImpl(
     private val podcastDao: PodcastDao,
-    private val youTube: YouTube,
+    private val youTube: PodcastBrowse,
 ) : PodcastRepository {
     override fun getPodcast(podcastId: String): Flow<Resource<PodcastShow>> =
         flow {
-            val result = youTube.customQuery(browseId = podcastId)
+            val result = youTube.browse(browseId = podcastId, continuation = null)
             val show = result.getOrNull()?.let { parsePodcastShow(it, podcastId) }
             if (show != null) {
                 emit(Resource.Success(show))
@@ -44,7 +54,7 @@ internal class PodcastRepositoryImpl(
     ): PodcastEpisodesPage? =
         withContext(Dispatchers.IO) {
             youTube
-                .customQuery(browseId = null, continuation = continuation)
+                .browse(browseId = null, continuation = continuation)
                 .onFailure { Logger.w(TAG, "Podcast continuation failed: ${it.message}") }
                 .getOrNull()
                 ?.let { parsePodcastContinuation(it, podcastId, podcastTitle, null) }
@@ -53,7 +63,7 @@ internal class PodcastRepositoryImpl(
     override suspend fun getEpisode(videoId: String): PodcastEpisode? =
         withContext(Dispatchers.IO) {
             youTube
-                .customQuery(browseId = "MPED$videoId")
+                .browse(browseId = "MPED$videoId", continuation = null)
                 .onFailure { Logger.w(TAG, "Episode $videoId failed: ${it.message}") }
                 .getOrNull()
                 ?.let { parseEpisodePage(it, videoId) }

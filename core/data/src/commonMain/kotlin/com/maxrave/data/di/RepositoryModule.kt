@@ -13,6 +13,8 @@ import com.maxrave.data.repository.PlaylistRepositoryImpl
 import com.maxrave.data.repository.PodcastRepositoryImpl
 import com.maxrave.data.repository.SearchRepositoryImpl
 import com.maxrave.data.repository.SongRepositoryImpl
+import com.maxrave.data.repository.podcastBrowse
+import com.maxrave.kotlinytmusicscraper.YouTube
 import com.maxrave.data.repository.StreamRepositoryImpl
 import com.maxrave.domain.repository.AccountRepository
 import com.maxrave.domain.repository.AlbumRepository
@@ -66,7 +68,7 @@ val repositoryModule =
         }
 
         single<PodcastRepository>(createdAtStart = true) {
-            PodcastRepositoryImpl(get(), get())
+            PodcastRepositoryImpl(get(), get<YouTube>().podcastBrowse())
         }
 
         single<SearchRepository>(createdAtStart = true) {

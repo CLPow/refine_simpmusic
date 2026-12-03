@@ -23,6 +23,7 @@ import com.maxrave.domain.repository.SearchRepository
 import com.maxrave.domain.utils.MusicVideoType
 import com.maxrave.domain.utils.Resource
 import com.maxrave.kotlinytmusicscraper.YouTube
+import com.maxrave.kotlinytmusicscraper.pages.SearchResult
 import com.maxrave.logger.Logger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -259,46 +260,10 @@ internal class SearchRepositoryImpl(
         }.flowOn(Dispatchers.IO)
 
     override fun getSearchDataPodcast(query: String): Flow<Resource<ArrayList<PlaylistsResult>>> =
-        flow {
-            val first = youTube.search(query, YouTube.SearchFilter.FILTER_PODCAST)
-            val result = first.getOrNull()
-            if (result == null) {
-                emit(Resource.Error<ArrayList<PlaylistsResult>>(first.exceptionOrNull()?.message.toString()))
-                return@flow
-            }
-            val list = ArrayList(parsePodcast(result.listPodcast))
-            emit(Resource.Success(ArrayList(list)))
-            var continueParam = result.continuation
-            var count = 0
-            while (count < 2 && continueParam != null) {
-                val values = youTube.searchContinuation(continueParam).getOrNull()
-                if (values != null) list.addAll(parsePodcast(values.listPodcast))
-                continueParam = values?.continuation
-                count++
-            }
-            emit(Resource.Success(ArrayList(list.distinctBy { it.browseId })))
-        }.flowOn(Dispatchers.IO)
+        podcastSearch({ youTube.search(query, YouTube.SearchFilter.FILTER_PODCAST) }, youTube::searchContinuation).flowOn(Dispatchers.IO)
 
     override fun getSearchDataEpisode(query: String): Flow<Resource<ArrayList<PodcastEpisode>>> =
-        flow {
-            val first = youTube.search(query, FILTER_EPISODE)
-            val result = first.getOrNull()
-            if (result == null) {
-                emit(Resource.Error<ArrayList<PodcastEpisode>>(first.exceptionOrNull()?.message.toString()))
-                return@flow
-            }
-            val list = ArrayList(parseEpisodeSearch(result))
-            emit(Resource.Success(ArrayList(list)))
-            var continueParam = result.continuation
-            var count = 0
-            while (count < 2 && continueParam != null) {
-                val values = youTube.searchContinuation(continueParam).getOrNull()
-                if (values != null) list.addAll(parseEpisodeSearch(values))
-                continueParam = values?.continuation
-                count++
-            }
-            emit(Resource.Success(ArrayList(list.distinctBy { it.videoId })))
-        }.flowOn(Dispatchers.IO)
+        episodeSearch({ youTube.search(query, FILTER_EPISODE) }, youTube::searchContinuation).flowOn(Dispatchers.IO)
 
     override fun getSearchSummary(query: String): Flow<Resource<SearchSummary>> =
         flow {
@@ -329,3 +294,41 @@ internal class SearchRepositoryImpl(
         val FILTER_EPISODE = YouTube.SearchFilter("EgWKAQJIAWoMEA4QChADEAQQCRAF")
     }
 }
+
+private const val SEARCH_CONTINUATION_PAGES = 2
+
+internal fun podcastSearch(
+    first: suspend () -> Result<SearchResult>,
+    next: suspend (String) -> Result<SearchResult>,
+): Flow<Resource<ArrayList<PlaylistsResult>>> = pagedSearch(first, next, { parsePodcast(it.listPodcast) }, { it.browseId })
+
+internal fun episodeSearch(
+    first: suspend () -> Result<SearchResult>,
+    next: suspend (String) -> Result<SearchResult>,
+): Flow<Resource<ArrayList<PodcastEpisode>>> = pagedSearch(first, next, ::parseEpisodeSearch, { it.videoId })
+
+private fun <T> pagedSearch(
+    first: suspend () -> Result<SearchResult>,
+    next: suspend (String) -> Result<SearchResult>,
+    parse: (SearchResult) -> List<T>,
+    key: (T) -> Any?,
+): Flow<Resource<ArrayList<T>>> =
+    flow {
+        val firstPage = first()
+        val result = firstPage.getOrNull()
+        if (result == null) {
+            emit(Resource.Error<ArrayList<T>>(firstPage.exceptionOrNull()?.message.toString()))
+            return@flow
+        }
+        val list = ArrayList(parse(result))
+        emit(Resource.Success(ArrayList(list)))
+        var continueParam = result.continuation
+        var count = 0
+        while (count < SEARCH_CONTINUATION_PAGES && continueParam != null) {
+            val values = next(continueParam).getOrNull()
+            if (values != null) list.addAll(parse(values))
+            continueParam = values?.continuation
+            count++
+        }
+        emit(Resource.Success(ArrayList(list.distinctBy(key))))
+    }
