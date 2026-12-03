@@ -144,6 +144,9 @@ import simpmusic.composeapp.generated.resources.share
 import simpmusic.composeapp.generated.resources.share_url
 import simpmusic.composeapp.generated.resources.sleep_timer
 import simpmusic.composeapp.generated.resources.sleep_timer_end_of_song
+import simpmusic.composeapp.generated.resources.ytm_sleep_end_of_episode
+import simpmusic.composeapp.generated.resources.ytm_sleep_timer_end_of_episode
+import com.maxrave.domain.utils.MusicVideoType
 import simpmusic.composeapp.generated.resources.sleep_timer_warning
 import simpmusic.composeapp.generated.resources.sort_by
 import simpmusic.composeapp.generated.resources.sync
@@ -287,8 +290,11 @@ fun NowPlayingBottomSheet(
     onDelete: (() -> Unit)? = null,
     onLibraryDelete: (() -> Unit)? = null,
     dataStoreManager: DataStoreManager = koinInject<DataStoreManager>(),
+    mediaPlayerHandler: MediaPlayerHandler = koinInject<MediaPlayerHandler>(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val nowPlaying by mediaPlayerHandler.nowPlayingState.collectAsStateWithLifecycle()
+    val playingEpisode = MusicVideoType.isPodcast(nowPlaying.track?.videoType ?: nowPlaying.songEntity?.videoType)
     val coroutineScope = rememberCoroutineScope()
     val modelBottomSheetState =
         rememberModalBottomSheetState(
@@ -365,7 +371,7 @@ fun NowPlayingBottomSheet(
     }
 
     if (sleepTimer) {
-        SleepTimerBottomSheet(onDismiss = { sleepTimer = false }) { minutes: Int ->
+        SleepTimerBottomSheet(onDismiss = { sleepTimer = false }, episode = playingEpisode) { minutes: Int ->
             if (setSleepTimerEnable) {
                 viewModel.onUIEvent(
                     NowPlayingBottomSheetUIEvent.SetSleepTimer(
@@ -563,7 +569,7 @@ fun NowPlayingBottomSheet(
                     YtmMenuRow(
                         SimpIcons.AccessAlarm,
                         when {
-                            isEndOfSong -> stringResource(Res.string.sleep_timer_end_of_song)
+                            isEndOfSong -> stringResource(if (playingEpisode) Res.string.ytm_sleep_timer_end_of_episode else Res.string.sleep_timer_end_of_song)
                             isRunning -> stringResource(Res.string.sleep_timer, sleepTimerState.timeRemaining.toString())
                             else -> stringResource(Res.string.ytm_sleep_timer)
                         },
@@ -671,6 +677,7 @@ fun ActionButton(
 @Composable
 fun SleepTimerBottomSheet(
     onDismiss: () -> Unit,
+    episode: Boolean = false,
     onSetTimer: (minutes: Int) -> Unit,
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -702,7 +709,7 @@ fun SleepTimerBottomSheet(
             SleepTimerRow(pluralStringResource(Res.plurals.ytm_minutes, minutes, minutes)) { choose(minutes) }
         }
         SleepTimerRow(stringResource(Res.string.ytm_one_hour)) { choose(60) }
-        SleepTimerRow(stringResource(Res.string.sleep_timer_end_of_song)) { choose(END_OF_SONG_SENTINEL) }
+        SleepTimerRow(stringResource(if (episode) Res.string.ytm_sleep_end_of_episode else Res.string.sleep_timer_end_of_song)) { choose(END_OF_SONG_SENTINEL) }
         Spacer(Modifier.height(16.dp).windowInsetsBottomHeight(WindowInsets.navigationBars))
     }
 }
