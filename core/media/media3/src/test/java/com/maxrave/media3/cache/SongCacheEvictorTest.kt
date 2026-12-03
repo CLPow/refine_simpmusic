@@ -44,4 +44,18 @@ class SongCacheEvictorTest {
             ).map { it.key }
         assertEquals(listOf("skippedOld", "replayedOld", "playingNow", "precachedNext"), order)
     }
+    @Test
+    fun theSongThatIsPlayingIsNeverEvictedBeforeThePrecachedNext() {
+        val now = 100 * ACTIVE_WINDOW_MS
+        val order =
+            evictionOrder(
+                listOf(
+                    song("playingNow", bytes = 1_000_000L, touch = now - 5_000),
+                    song("precachedNext", bytes = 200_000L, touch = now - 1_000),
+                ),
+                now = now,
+                playing = setOf("playingNow"),
+            ).map { it.key }
+        assertEquals(listOf("precachedNext", "playingNow"), order)
+    }
 }

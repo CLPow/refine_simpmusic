@@ -280,6 +280,17 @@ data class QueueData(
         fun afterRemove(position: Int): Data = copy(autoplayStartIndex = autoplayStartIndex?.let { if (position < it) it - 1 else it })
 
         fun withAutoplayStart(): Data = copy(autoplayStartIndex = autoplayStartIndex ?: listTracks.size)
+
+        fun needsMoreAfter(currentIndex: Int): Boolean {
+            val remaining = listTracks.size - 1 - currentIndex
+            return remaining in 0 until PREFETCH_REMAINING
+        }
+
+        fun userSectionEnd(): Int = (autoplayStartIndex ?: listTracks.size).coerceIn(0, listTracks.size)
+    }
+
+    companion object {
+        const val PREFETCH_REMAINING = 10
     }
 
     enum class StateSource {

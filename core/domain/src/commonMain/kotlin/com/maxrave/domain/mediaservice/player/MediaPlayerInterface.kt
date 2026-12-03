@@ -85,6 +85,7 @@ interface MediaPlayerInterface {
     fun hasPreviousMediaItem(): Boolean
 
     var shuffleModeEnabled: Boolean
+    var shuffleAutoplayStart: Int?
     var repeatMode: Int
     var playWhenReady: Boolean
     var playbackParameters: GenericPlaybackParameters

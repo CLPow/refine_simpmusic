@@ -4,7 +4,11 @@ import com.maxrave.data.db.PodcastDao
 import com.maxrave.domain.data.entities.RenditionPairEntity
 import com.maxrave.domain.data.model.browse.album.Track
 import com.maxrave.domain.manager.DataStoreManager
+import com.maxrave.domain.mediaservice.CounterpartHints
+import com.maxrave.domain.mediaservice.CounterpartLink
+import com.maxrave.domain.mediaservice.CounterpartSegment
 import com.maxrave.domain.mediaservice.Rendition
+import com.maxrave.domain.data.model.searchResult.songs.Thumbnail
 import com.maxrave.domain.repository.SongRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +24,8 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.test.assertFalse
 
 class RenditionControllerTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -28,7 +34,10 @@ class RenditionControllerTest {
     private var songVersion: Track? = null
 
     @AfterTest
-    fun tearDown() = scope.cancel()
+    fun tearDown() {
+        scope.cancel()
+        CounterpartHints.clear()
+    }
 
     private inline fun <reified T> fake(crossinline answer: (String, Array<Any?>) -> Any?): T =
         Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { proxy, method, args ->
@@ -70,6 +79,7 @@ class RenditionControllerTest {
     private fun track(
         id: String,
         type: String,
+        thumbnails: List<Thumbnail>? = null,
     ) = Track(
         album = null,
         artists = emptyList(),
@@ -78,7 +88,7 @@ class RenditionControllerTest {
         isAvailable = true,
         isExplicit = false,
         likeStatus = null,
-        thumbnails = null,
+        thumbnails = thumbnails,
         title = id,
         videoId = id,
         videoType = type,
@@ -130,5 +140,54 @@ class RenditionControllerTest {
         assertEquals(Rendition(audioId = "omv", videoId = "omv"), controller.renditionFor("omv"))
         controller.setVideoMode(false)
         assertEquals(Rendition(audioId = "omv", videoId = null), controller.renditionFor("omv"))
+    }
+    @Test
+    fun serverCounterpartIsUsedWithoutSearchingAndMapsThePosition() {
+        CounterpartHints.record(
+            CounterpartLink(
+                primaryId = "omv",
+                counterpartId = "song",
+                segments = listOf(CounterpartSegment(primaryStartMs = 12_000, counterpartStartMs = 0, durationMs = 200_000)),
+            ),
+        )
+        val controller = controller()
+        controller.playAndResolve(video)
+
+        assertEquals(Rendition(audioId = "song", videoId = null), controller.renditionFor("omv"))
+        assertEquals(emptyList(), searched)
+        runBlocking { withTimeout(5_000) { while (stored["omv"] == null) kotlinx.coroutines.delay(10) } }
+        assertEquals("song", stored.getValue("omv").counterpartId)
+
+        controller.markBuilt("omv", controller.renditionFor("omv"))
+        controller.setVideoMode(true)
+        assertEquals(Rendition(audioId = "omv", videoId = "omv"), controller.renditionFor("omv"))
+        assertEquals(42_000L, controller.reloadPosition("omv", 30_000L))
+    }
+
+    @Test
+    fun positionIsKeptWhenThereIsNoSegmentMap() {
+        val controller = controller()
+        controller.playAndResolve(video)
+        controller.markBuilt("omv", controller.renditionFor("omv"))
+        controller.setVideoMode(true)
+        assertEquals(30_000L, controller.reloadPosition("omv", 30_000L))
+    }
+
+    @Test
+    fun videoPodcastsCanSwitchButAudioPodcastsCannot() {
+        val wide = track("ep1", "MUSIC_VIDEO_TYPE_PODCAST_EPISODE", listOf(Thumbnail(height = 720, url = "u", width = 1280)))
+        val square = track("ep2", "MUSIC_VIDEO_TYPE_PODCAST_EPISODE", listOf(Thumbnail(height = 544, url = "u", width = 544)))
+        val controller = controller()
+
+        controller.playAndResolve(wide)
+        assertTrue(controller.current.value!!.canSwitch)
+        controller.setVideoMode(true)
+        assertEquals(Rendition(audioId = "ep1", videoId = "ep1"), controller.renditionFor("ep1"))
+        controller.reportVideoFailed("ep1")
+        assertEquals(Rendition(audioId = "ep1", videoId = null), controller.renditionFor("ep1"))
+
+        controller.playAndResolve(square)
+        assertFalse(controller.current.value!!.canSwitch)
+        assertEquals(emptyList(), searched)
     }
 }

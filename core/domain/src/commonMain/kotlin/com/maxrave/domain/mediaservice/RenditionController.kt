@@ -45,6 +45,11 @@ interface RenditionController {
         rendition: Rendition,
     )
 
+    fun reloadPosition(
+        mediaId: String,
+        positionMs: Long,
+    ): Long
+
     fun reportVideoFailed(mediaId: String)
 
     suspend fun fallBackToVideoAudio(mediaId: String): Boolean

@@ -2,6 +2,7 @@ package com.maxrave.kotlinytmusicscraper
 
 import com.maxrave.kotlinytmusicscraper.models.Tabs
 import com.eygraber.uri.toKmpUri
+import com.maxrave.domain.mediaservice.CounterpartHints
 import com.maxrave.domain.utils.MusicVideoType
 import com.maxrave.kotlinytmusicscraper.YouTube.Companion.DEFAULT_VISITOR_DATA
 import com.maxrave.kotlinytmusicscraper.extractor.ExtractSource
@@ -1358,6 +1359,7 @@ class YouTube {
                         ?.content
                         ?.playlistPanelRenderer
             if (playlistPanelRenderer != null) {
+                playlistPanelRenderer.counterpartLinks().forEach(CounterpartHints::record)
                 if (playlistPanelRenderer.contents
                         .lastOrNull()
                         ?.automixPreviewVideoRenderer

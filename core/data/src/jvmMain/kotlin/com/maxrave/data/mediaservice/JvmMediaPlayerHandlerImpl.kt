@@ -375,6 +375,9 @@ class JvmMediaPlayerHandlerImpl(
                     }
                 }
             launch {
+                _queueData.collect { player.shuffleAutoplayStart = it.data.autoplayStartIndex }
+            }
+            launch {
                 sponsorBlockOn.collect { on ->
                     val videoId = _nowPlaying.value?.mediaId?.removePrefix(MERGING_DATA_TYPE.VIDEO)
                     if (on && videoId != null) getSkipSegments(videoId) else if (!on) _skipSegments.value = null
@@ -2248,10 +2251,9 @@ class JvmMediaPlayerHandlerImpl(
         } else if (mediaItem != null) {
             startReporting(nowPlayingState.value.songEntity?.videoId ?: mediaItem.mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO))
         }
-        queueData.value.data.listTracks.let { list ->
-            if ((list.size > 3 || autoplayAllowed) &&
-                list.size - player.currentMediaItemIndex < 3 &&
-                list.size - player.currentMediaItemIndex >= 0 &&
+        queueData.value.data.let { data ->
+            if ((data.listTracks.size > 3 || autoplayAllowed) &&
+                data.needsMoreAfter(player.currentMediaItemIndex) &&
                 queueData.value.queueState == QueueData.StateSource.STATE_INITIALIZED
             ) {
                 Logger.d("Check loadMore", "loadMore")

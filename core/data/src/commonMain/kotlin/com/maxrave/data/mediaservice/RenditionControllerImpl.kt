@@ -4,6 +4,7 @@ import com.maxrave.data.db.PodcastDao
 import com.maxrave.domain.data.entities.RenditionPairEntity
 import com.maxrave.domain.data.model.browse.album.Track
 import com.maxrave.domain.manager.DataStoreManager
+import com.maxrave.domain.mediaservice.CounterpartHints
 import com.maxrave.domain.mediaservice.NowPlayingRenditions
 import com.maxrave.domain.mediaservice.Rendition
 import com.maxrave.domain.mediaservice.RenditionController
@@ -30,6 +31,7 @@ private const val RECHECK_MISSING_MS = 14L * 24 * 3600 * 1000
 private const val MATCHER_REVISED_AT_MS = 1_795_823_400_000L
 private const val LOOKUP_TIMEOUT_MS = 10_000L
 private const val BUILT_KEPT = 12
+private const val WIDE_ARTWORK_RATIO = 1.3f
 
 internal class RenditionControllerImpl(
     private val songRepository: SongRepository,
@@ -55,6 +57,7 @@ internal class RenditionControllerImpl(
     private val nowPlayingId = MutableStateFlow<String?>(null)
     private val failedVideos = MutableStateFlow<Set<String>>(emptySet())
     private val premiumAudio = MutableStateFlow<Set<String>>(emptySet())
+    private val switches = MutableStateFlow<Map<String, Pair<Rendition, Rendition>>>(emptyMap())
 
     init {
         scope.launch {
@@ -119,8 +122,21 @@ internal class RenditionControllerImpl(
         refresh()
     }
 
+    override fun reloadPosition(
+        mediaId: String,
+        positionMs: Long,
+    ): Long {
+        val (from, to) = switches.value[mediaId] ?: return positionMs
+        val fromId = from.videoId ?: from.audioId
+        val toId = to.videoId ?: to.audioId
+        if (fromId == toId) return positionMs
+        val mapped = CounterpartHints.linkFor(fromId)?.mapPosition(fromId, toId, positionMs) ?: return positionMs
+        Logger.d(TAG, "Reload $mediaId: $fromId@$positionMs -> $toId@$mapped")
+        return mapped
+    }
+
     override fun reportVideoFailed(mediaId: String) {
-        val video = (if (isVideoType(mediaId)) mediaId else pairs.value[mediaId]) ?: return
+        val video = (if (isVideoType(mediaId) || isVideoPodcast(mediaId)) mediaId else pairs.value[mediaId]) ?: return
         Logger.w(TAG, "Video $video for $mediaId failed; playing audio")
         failedVideos.update { it + video }
         refresh()
@@ -148,19 +164,42 @@ internal class RenditionControllerImpl(
         return MusicVideoType.isKnown(type) && MusicVideoType.isVideoSong(type) && !MusicVideoType.isPodcast(type)
     }
 
+    private fun isVideoPodcast(mediaId: String): Boolean {
+        val track = tracks.value[mediaId] ?: return false
+        return MusicVideoType.isPodcast(track.videoType) && hasWideArtwork(track)
+    }
+
+    private fun hasWideArtwork(track: Track): Boolean {
+        val thumb = track.thumbnails?.maxByOrNull { it.width } ?: return false
+        return thumb.height > 0 && thumb.width.toFloat() / thumb.height >= WIDE_ARTWORK_RATIO
+    }
+
     private fun videoIdOf(mediaId: String): String? =
-        (if (isVideoType(mediaId)) mediaId else pairs.value[mediaId])?.takeUnless { it in failedVideos.value }
+        (if (isVideoType(mediaId) || isVideoPodcast(mediaId)) mediaId else pairs.value[mediaId])?.takeUnless { it in failedVideos.value }
 
     private fun songIdOf(mediaId: String): String? =
         (if (isVideoType(mediaId)) pairs.value[mediaId] else mediaId)?.takeUnless { it in premiumAudio.value }
 
     private fun resolve(track: Track) {
         val id = track.videoId
-        if (pairs.value.containsKey(id) || id in resolving.value) return
+        if (id in resolving.value) return
         if (MusicVideoType.isPodcast(track.videoType)) {
-            pairs.update { it + (id to null) }
+            if (!pairs.value.containsKey(id)) pairs.update { it + (id to null) }
             return
         }
+        CounterpartHints.counterpartOf(id)?.takeIf { pairs.value[id] != it }?.let { hinted ->
+            pairs.update { it + (id to hinted) + (hinted to id) }
+            scope.launch(Dispatchers.IO) {
+                val now = nowMs()
+                runCatching {
+                    podcastDao.upsertRenditionPair(RenditionPairEntity(id, hinted, now))
+                    podcastDao.upsertRenditionPair(RenditionPairEntity(hinted, id, now))
+                }
+            }
+            refresh()
+            return
+        }
+        if (pairs.value.containsKey(id)) return
         resolving.update { it + id }
         refresh()
         scope.launch(Dispatchers.IO) {
@@ -219,10 +258,17 @@ internal class RenditionControllerImpl(
                 resolving = id in resolving.value,
                 playingVideo = builtNow?.isVideo == true,
             )
-        if (builtNow != null && builtNow != renditionFor(id)) {
-            Logger.d(TAG, "Reload $id: built $builtNow, wanted ${renditionFor(id)}")
-            built.update { it - id }
-            _reloadRequests.tryEmit(id)
+        val wanted = renditionFor(id)
+        while (true) {
+            val snapshot = built.value
+            val was = snapshot[id] ?: break
+            if (was == wanted) break
+            if (built.compareAndSet(snapshot, snapshot - id)) {
+                Logger.d(TAG, "Reload $id: built $was, wanted $wanted")
+                switches.update { it + (id to (was to wanted)) }
+                _reloadRequests.tryEmit(id)
+                break
+            }
         }
     }
 

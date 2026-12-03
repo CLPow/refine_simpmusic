@@ -24,14 +24,21 @@ class CachedSong(
 
 const val ACTIVE_WINDOW_MS = 30 * 60_000L
 
+object PlayingCacheKeys {
+    @Volatile
+    var keys: Set<String> = emptySet()
+}
+
 fun evictionOrder(
     songs: List<CachedSong>,
     now: Long,
+    playing: Set<String> = emptySet(),
 ): List<CachedSong> =
     songs.sortedWith(
         compareBy<CachedSong>(
             {
                 when {
+                    it.key in playing -> 4
                     now - it.lastTouch < ACTIVE_WINDOW_MS -> 3
                     it.isPartial -> 0
                     it.plays <= 1 -> 1
@@ -120,7 +127,7 @@ class SongCacheEvictor(
                         plays = entry.plays,
                     )
                 }
-        for (song in evictionOrder(songs, System.currentTimeMillis())) {
+        for (song in evictionOrder(songs, System.currentTimeMillis(), PlayingCacheKeys.keys)) {
             if (currentSize + required <= maxBytes) return
             for (span in cache.getCachedSpans(song.key)) {
                 runCatching { cache.removeSpan(span) }

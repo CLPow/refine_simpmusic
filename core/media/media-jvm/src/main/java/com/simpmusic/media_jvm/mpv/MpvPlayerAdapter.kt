@@ -12,6 +12,9 @@ import com.maxrave.domain.mediaservice.RenditionController
 import com.maxrave.domain.mediaservice.handler.PREMIUM_ONLY_ERROR_CODE_NAME
 import com.maxrave.domain.mediaservice.player.MediaPlayerInterface
 import com.maxrave.domain.mediaservice.player.MediaPlayerListener
+import com.maxrave.domain.mediaservice.player.appendToShuffleOrder
+import com.maxrave.domain.mediaservice.player.loudnessGain
+import com.maxrave.domain.mediaservice.player.queueShuffleOrder
 import com.maxrave.domain.repository.StreamRepository
 import com.maxrave.logger.Logger
 import com.simpmusic.media_jvm.download.getDownloadPath
@@ -95,6 +98,27 @@ class MpvPlayerAdapter(
     private var internalVolume = 1.0f
 
     @Volatile
+    private var loudnessFactor = 1.0f
+
+    private var loudnessJob: Job? = null
+
+    private fun masterPercent(): Int = (internalVolume * loudnessFactor * 100).toInt()
+
+    private fun followLoudness(videoId: String) {
+        loudnessJob?.cancel()
+        loudnessFactor = 1.0f
+        loudnessJob =
+            coroutineScope.launch {
+                val plain = videoId.removePrefix(MERGING_DATA_TYPE.VIDEO)
+                streamRepository.getNewFormat(plain).collect { format ->
+                    val db = format?.loudnessDb ?: return@collect
+                    loudnessFactor = loudnessGain(db)
+                    if (playlist.getOrNull(localCurrentMediaItemIndex)?.mediaId == videoId) currentPlayer?.setMasterVolume(masterPercent())
+                }
+            }
+    }
+
+    @Volatile
     private var internalSleepFadeFactor = 1.0f
 
     @Volatile
@@ -105,6 +129,9 @@ class MpvPlayerAdapter(
 
     @Volatile
     private var internalShuffleModeEnabled = false
+
+    @Volatile
+    override var shuffleAutoplayStart: Int? = null
 
     @Volatile
     private var internalPlaybackSpeed = 1.0f
@@ -396,11 +423,12 @@ class MpvPlayerAdapter(
     }
 
     override fun addMediaItem(mediaItem: GenericMediaItem) {
+        val previousSize = playlist.size
         playlist.add(mediaItem)
         pointAtFirstItemIfUnset()
 
         if (internalShuffleModeEnabled) {
-            createShuffleOrder()
+            appendToShuffle(previousSize)
         }
 
         notifyTimelineChanged("TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED")
@@ -572,10 +600,6 @@ class MpvPlayerAdapter(
 
             precachedPlayers.remove(replaced.mediaId)?.let { cached ->
                 cleanupPlayerInternal(cached.player)
-            }
-
-            if (internalShuffleModeEnabled) {
-                createShuffleOrder()
             }
 
             notifyTimelineChanged("TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED")
@@ -798,7 +822,8 @@ class MpvPlayerAdapter(
             internalVolume = value.coerceIn(0f, 1f)
             coroutineScope.launch {
                 val percent = (internalVolume * 100).toInt()
-                forEachLiveHandle { it.setMasterVolume(percent) }
+                precachedPlayers.values.forEach { it.player.setMasterVolume(percent) }
+                currentPlayer?.setMasterVolume(masterPercent())
             }
             notifyListeners { onVolumeChanged(internalVolume) }
         }
@@ -820,7 +845,7 @@ class MpvPlayerAdapter(
 
     private fun MpvPlayer.applyPlaybackLevels() {
         setVolumeLevels(
-            master = (internalVolume * 100).toInt(),
+            master = if (this === currentPlayer) masterPercent() else (internalVolume * 100).toInt(),
             sleep = (internalSleepFadeFactor * 100).toInt(),
         )
         setRate(internalPlaybackSpeed)
@@ -1037,6 +1062,7 @@ class MpvPlayerAdapter(
                     }
 
                     cleanupCurrentPlayerInternal()
+                    followLoudness(videoId)
                     currentPlayer = player
                     currentRendition = (cachedPrecache?.source ?: resolvedSource)?.rendition
                     _currentVideoFrames.value = player.videoFrames
@@ -1104,7 +1130,7 @@ class MpvPlayerAdapter(
             triggerPrecachingInternal()
             return
         }
-        val position = cachedPosition.coerceAtLeast(0L)
+        val position = renditions.reloadPosition(mediaId, cachedPosition.coerceAtLeast(0L))
         val play = internalPlayWhenReady
         Logger.d(TAG, "Reloading $mediaId at $position for a different rendition")
         loadAndPlayTrackInternal(localCurrentMediaItemIndex, position, play, announce = false)
@@ -1432,21 +1458,25 @@ class MpvPlayerAdapter(
             return
         }
 
-        val indices = playlist.indices.toMutableList()
-        val currentIndex = localCurrentMediaItemIndex
-        if (currentIndex in indices) {
-            indices.removeAt(currentIndex)
-        }
-
-        indices.shuffle()
-
-        if (currentIndex in playlist.indices) {
-            indices.add(0, currentIndex)
-        }
-
         shuffleOrder.clear()
-        shuffleOrder.addAll(indices)
+        shuffleOrder.addAll(queueShuffleOrder(playlist.size, localCurrentMediaItemIndex, shuffleAutoplayStart))
+        rebuildShuffleIndices()
 
+        Logger.d(TAG, "Created shuffle order: $shuffleOrder")
+    }
+
+    private fun appendToShuffle(previousSize: Int) {
+        val appended = appendToShuffleOrder(shuffleOrder.toList(), previousSize, playlist.size)
+        if (appended.size != playlist.size) {
+            createShuffleOrder()
+            return
+        }
+        shuffleOrder.clear()
+        shuffleOrder.addAll(appended)
+        rebuildShuffleIndices()
+    }
+
+    private fun rebuildShuffleIndices() {
         shuffleIndices.clear()
         shuffleIndices.addAll(List(playlist.size) { 0 })
         shuffleOrder.forEachIndexed { shuffledPos, originalIndex ->

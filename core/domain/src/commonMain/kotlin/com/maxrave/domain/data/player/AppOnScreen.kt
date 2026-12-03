@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 object AppOnScreen {
-    private val _onScreen = MutableStateFlow(true)
+    private val _onScreen = MutableStateFlow(false)
     val onScreen: StateFlow<Boolean> = _onScreen.asStateFlow()
 
     fun set(onScreen: Boolean) {

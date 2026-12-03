@@ -31,9 +31,13 @@ import com.maxrave.domain.data.player.PlayerError
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.mediaservice.player.MediaPlayerInterface
 import com.maxrave.domain.mediaservice.player.MediaPlayerListener
+import com.maxrave.domain.mediaservice.player.appendToShuffleOrder
+import com.maxrave.domain.mediaservice.player.loudnessGain
+import com.maxrave.domain.mediaservice.player.queueShuffleOrder
 import com.maxrave.domain.repository.StreamRepository
 import com.maxrave.logger.Logger
 import com.maxrave.media3.audio.SleepFadeAudioProcessor
+import com.maxrave.media3.cache.PlayingCacheKeys
 import com.maxrave.media3.service.mediasourcefactory.MergingMediaSourceFactory
 import com.maxrave.domain.mediaservice.RenditionController
 import kotlinx.coroutines.CancellationException
@@ -92,6 +96,27 @@ internal class ExoPlayerAdapter(
     private var internalVolume = 1.0f
 
     @Volatile
+    private var loudnessFactor = 1.0f
+
+    private var loudnessJob: Job? = null
+
+    private fun outputVolume(): Float = internalVolume * loudnessFactor
+
+    private fun followLoudness(videoId: String) {
+        loudnessJob?.cancel()
+        loudnessFactor = 1.0f
+        loudnessJob =
+            coroutineScope.launch {
+                val plain = videoId.removePrefix(com.maxrave.common.MERGING_DATA_TYPE.VIDEO)
+                streamRepository.getNewFormat(plain).collect { format ->
+                    val db = format?.loudnessDb ?: return@collect
+                    loudnessFactor = loudnessGain(db)
+                    if (playlist.getOrNull(localCurrentMediaItemIndex)?.mediaId == videoId) currentPlayer?.volume = outputVolume()
+                }
+            }
+    }
+
+    @Volatile
     private var internalSleepFadeFactor = 1.0f
 
     @Volatile
@@ -99,6 +124,9 @@ internal class ExoPlayerAdapter(
 
     @Volatile
     private var internalShuffleModeEnabled = false
+
+    @Volatile
+    override var shuffleAutoplayStart: Int? = null
 
     @Volatile
     private var internalPlaybackSpeed = 1.0f
@@ -141,7 +169,7 @@ internal class ExoPlayerAdapter(
         AudioManager.OnAudioFocusChangeListener { focusChange ->
             when (focusChange) {
                 AudioManager.AUDIOFOCUS_GAIN -> {
-                    currentPlayer?.volume = internalVolume
+                    currentPlayer?.volume = outputVolume()
                     if (resumeOnFocusGain) {
                         resumeOnFocusGain = false
                         play()
@@ -160,7 +188,7 @@ internal class ExoPlayerAdapter(
                 }
 
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                    currentPlayer?.volume = internalVolume * duckVolumeFactor
+                    currentPlayer?.volume = outputVolume() * duckVolumeFactor
                 }
             }
         }
@@ -264,7 +292,7 @@ internal class ExoPlayerAdapter(
         clearPrecacheExceptCurrentInternal()
         if (isCastActive || currentMediaItem?.mediaId != mediaId) return
         val player = currentPlayer ?: return
-        val position = player.currentPosition
+        val position = renditions.reloadPosition(mediaId, player.currentPosition)
         val play = player.playWhenReady
         precachedPlayers.remove(mediaId)?.let { cleanupPlayerInternal(it.player) }
         Logger.d(TAG, "Reloading $mediaId at $position for a different rendition")
@@ -608,11 +636,12 @@ internal class ExoPlayerAdapter(
     }
 
     override fun addMediaItem(mediaItem: GenericMediaItem) {
+        val previousSize = playlist.size
         playlist.add(mediaItem)
         pointAtFirstItemIfUnset()
 
         if (internalShuffleModeEnabled) {
-            createShuffleOrder()
+            appendToShuffle(previousSize)
         }
 
         notifyTimelineChanged("TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED")
@@ -786,10 +815,6 @@ internal class ExoPlayerAdapter(
 
             precachedPlayers.remove(replaced.mediaId)?.let { cached ->
                 cleanupPlayerInternal(cached.player)
-            }
-
-            if (internalShuffleModeEnabled) {
-                createShuffleOrder()
             }
 
             notifyTimelineChanged("TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED")
@@ -1019,7 +1044,7 @@ internal class ExoPlayerAdapter(
             Logger.w(TAG, "Setting volume to $value")
             internalVolume = value.coerceIn(0f, 1f)
             castRemotePlayer?.volume = internalVolume
-            currentPlayer?.volume = internalVolume
+            currentPlayer?.volume = outputVolume()
             listeners.forEach { it.onVolumeChanged(internalVolume) }
         }
 
@@ -1234,7 +1259,9 @@ internal class ExoPlayerAdapter(
                         }
                     }
 
-                    player.volume = internalVolume
+                    followLoudness(videoId)
+                    PlayingCacheKeys.keys = renditions.renditionFor(videoId).let { setOfNotNull(videoId, it.audioId, it.videoId) }
+                    player.volume = outputVolume()
                     player.playbackParameters = PlaybackParameters(internalPlaybackSpeed, internalPlaybackPitch)
                     player.skipSilenceEnabled = internalSkipSilence
 
@@ -1594,22 +1621,25 @@ internal class ExoPlayerAdapter(
             return
         }
 
-        val indices = playlist.indices.toMutableList()
-
-        val currentIndex = localCurrentMediaItemIndex
-        if (currentIndex in indices) {
-            indices.removeAt(currentIndex)
-        }
-
-        indices.shuffle()
-
-        if (currentIndex in playlist.indices) {
-            indices.add(0, currentIndex)
-        }
-
         shuffleOrder.clear()
-        shuffleOrder.addAll(indices)
+        shuffleOrder.addAll(queueShuffleOrder(playlist.size, localCurrentMediaItemIndex, shuffleAutoplayStart))
+        rebuildShuffleIndices()
 
+        Logger.d(TAG, "Created shuffle order: $shuffleOrder")
+    }
+
+    private fun appendToShuffle(previousSize: Int) {
+        val appended = appendToShuffleOrder(shuffleOrder.toList(), previousSize, playlist.size)
+        if (appended.size != playlist.size) {
+            createShuffleOrder()
+            return
+        }
+        shuffleOrder.clear()
+        shuffleOrder.addAll(appended)
+        rebuildShuffleIndices()
+    }
+
+    private fun rebuildShuffleIndices() {
         shuffleIndices.clear()
         shuffleIndices.addAll(List(playlist.size) { 0 })
         shuffleOrder.forEachIndexed { shuffledPos, originalIndex ->
