@@ -2,9 +2,14 @@ package com.maxrave.data.mediaservice
 
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
+import com.maxrave.domain.mediaservice.PlayedSegment
+import com.maxrave.domain.mediaservice.WatchtimeFlush
+import com.maxrave.domain.mediaservice.WatchtimeStep
+import com.maxrave.domain.mediaservice.WatchtimeTracker
 import com.maxrave.domain.repository.PlaybackPingStatus
 import com.maxrave.domain.repository.PlaybackTracking
 import com.maxrave.domain.repository.StreamRepository
+import com.maxrave.domain.repository.VideostatsPing
 import com.maxrave.logger.Logger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -17,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlin.time.TimeSource
 
 private const val TAG = "PlaybackReporter"
 
@@ -36,13 +42,29 @@ class PlaybackReporter(
         positionMs: () -> Long,
         durationMs: () -> Long,
         isPlaying: () -> Boolean,
+        volume: () -> Int = { 100 },
+        muted: () -> Boolean = { false },
+        autoplay: Boolean = false,
+        repeatMode: () -> Int? = { null },
     ) {
         job?.cancel()
         job =
             scope.launch {
                 if (!enabled()) return@launch
+                val session =
+                    Session(
+                        videoId = videoId,
+                        playlistId = youTubePlaylistId(playlistId),
+                        positionMs = positionMs,
+                        durationMs = durationMs,
+                        isPlaying = isPlaying,
+                        volume = volume,
+                        muted = muted,
+                        autoplay = autoplay,
+                        repeatMode = repeatMode,
+                    )
                 try {
-                    report(videoId, youTubePlaylistId(playlistId), positionMs, durationMs, isPlaying)
+                    session.run()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -58,115 +80,186 @@ class PlaybackReporter(
 
     private suspend fun enabled() = dataStoreManager.sendBackToGoogle.firstOrNull() == TRUE
 
-    private suspend fun report(
-        videoId: String,
-        playlistId: String?,
-        positionMs: () -> Long,
-        durationMs: () -> Long,
-        isPlaying: () -> Boolean,
+    private inner class Session(
+        val videoId: String,
+        val playlistId: String?,
+        val positionMs: () -> Long,
+        val durationMs: () -> Long,
+        val isPlaying: () -> Boolean,
+        val volume: () -> Int,
+        val muted: () -> Boolean,
+        val autoplay: Boolean,
+        val repeatMode: () -> Int?,
     ) {
-        val tracking: PlaybackTracking? = streamRepository.getPlaybackTracking(videoId)
-        if (tracking == null) {
-            Logger.w(TAG, "No tracking URLs for $videoId; keeping the listen to send later")
-            measureOffline(videoId, playlistId, positionMs, durationMs, isPlaying)
-            return
-        }
-        var init = streamRepository.initPlayback(tracking.playbackUrl, tracking.atrUrl, tracking.watchtimeUrl, tracking.cpn, playlistId).firstOrNull()
-        if (init != null && init.first in PlaybackPingStatus.NO_ACCOUNT_CODES) {
-            Logger.w(TAG, "Not reporting $videoId: no signed-in account (${init.first})")
-            return
-        }
-        if (init == null || init.first !in 200..299) {
-            delay(RETRY_DELAY_MS)
-            init = streamRepository.initPlayback(tracking.playbackUrl, tracking.atrUrl, tracking.watchtimeUrl, tracking.cpn, playlistId).firstOrNull()
-        }
-        if (init == null || init.first !in 200..299) {
-            Logger.w(TAG, "initPlayback for $videoId rejected (${init?.first})")
-            if (init == null || init.first == 0) {
-                // Never reached YouTube: keep it for later, like an offline listen.
-                measureOffline(videoId, playlistId, positionMs, durationMs, isPlaying)
-            }
-            return
-        }
-        Logger.d(TAG, "Reporting $videoId")
-        flushPending()
-        val marks = arrayListOf(0f, FIRST_SEGMENT_END, init.second)
-        var lastSeen = marks.last()
-        try {
-            while (scope.isActive) {
-                delay(OBSERVE_MS)
-                if (!isPlaying()) continue
-                val position = positionMs() / 1000f
-                if (position <= lastSeen) {
-                    lastSeen = maxOf(position, 0f)
-                    continue
-                }
-                lastSeen = position
-                val duration = durationMs() / 1000f
-                val finished = duration > 0 && position >= duration - END_MARGIN_S
-                if (position - marks.last() < TICK_S && !finished) continue
-                if (!enabled()) {
-                    lastSeen = marks.last()
-                    return
-                }
-                marks.add(position)
-                streamRepository.updateWatchTime(tracking.watchtimeUrl, ArrayList(marks.takeLast(3)), tracking.cpn, playlistId).firstOrNull()
-                if (finished) {
-                    streamRepository.updateWatchTimeFull(tracking.watchtimeUrl, tracking.cpn, playlistId).firstOrNull()
-                    Logger.d(TAG, "Finished $videoId")
-                    return
-                }
-            }
-        } finally {
-            if (lastSeen > marks.last() + MIN_FINAL_SEGMENT_S) {
-                withContext(NonCancellable) {
-                    marks.add(lastSeen)
-                    streamRepository.updateWatchTime(tracking.watchtimeUrl, ArrayList(marks.takeLast(3)), tracking.cpn, playlistId).firstOrNull()
-                }
-            }
-        }
-    }
+        private val clock = TimeSource.Monotonic.markNow()
+        private var tracking: PlaybackTracking? = null
+        private lateinit var tracker: WatchtimeTracker
+        private var lastDurationMs = 0L
+        private var playbackAccepted = false
+        private var unreachable = false
+        private var silenced = false
+        private var atrSent = false
+        private var delayplayOwed = false
+        private var nextDelayplayTryMs = 0L
 
-    private suspend fun measureOffline(
-        videoId: String,
-        playlistId: String?,
-        positionMs: () -> Long,
-        durationMs: () -> Long,
-        isPlaying: () -> Boolean,
-    ) {
-        var furthest = 0f
-        var finished = false
-        try {
-            while (scope.isActive && !finished) {
-                delay(OBSERVE_MS)
-                if (!isPlaying()) continue
-                val position = positionMs() / 1000f
-                furthest = maxOf(furthest, position)
-                val duration = durationMs() / 1000f
-                finished = duration > 0 && position >= duration - END_MARGIN_S
+        private fun wallMs() = clock.elapsedNow().inWholeMilliseconds
+
+        suspend fun run() {
+            val tracking = streamRepository.getPlaybackTracking(videoId)
+            this.tracking = tracking
+            if (tracking == null) {
+                Logger.w(TAG, "No tracking URLs for $videoId; keeping the listen to send later")
+                unreachable = true
             }
-        } finally {
-            if (furthest >= MIN_OFFLINE_LISTEN_S) {
+            tracker =
+                WatchtimeTracker(
+                    delayplayAfterSeconds = tracking?.takeIf { it.delayplayUrl != null }?.delayplayAfterSeconds,
+                    scheduleSeconds = tracking?.scheduledFlushSeconds ?: WatchtimeTracker.DEFAULT_SCHEDULE_SECONDS,
+                    intervalSeconds = tracking?.defaultFlushIntervalSeconds ?: WatchtimeTracker.DEFAULT_INTERVAL_SECONDS,
+                )
+            try {
+                while (scope.isActive && !silenced) {
+                    delay(OBSERVE_MS)
+                    val position = positionMs()
+                    val duration = durationMs()
+                    val playing = isPlaying()
+                    if (duration > 0) lastDurationMs = duration
+                    val ended = tracker.started && !playing && duration > 0 && position >= duration - END_MARGIN_MS
+                    if (ended) {
+                        handle(tracker.finish(wallMs(), position, duration))
+                        Logger.d(TAG, "Finished $videoId")
+                        return
+                    }
+                    handle(tracker.onTick(wallMs(), position, playing))
+                }
+            } finally {
                 withContext(NonCancellable) {
-                    addPending(PendingListen(videoId, playlistId, furthest, finished))
+                    if (!silenced && !tracker.finished) handle(tracker.finish(wallMs(), null, lastDurationMs))
+                    if (!silenced && (!playbackAccepted || delayplayOwed) && tracker.playedMs >= MIN_QUEUED_LISTEN_MS) {
+                        addPending(PendingListen(videoId, playlistId, tracker.playedMs, tracker.lastWallMs, tracker.playedSegments))
+                    }
                 }
             }
         }
+
+        private suspend fun handle(step: WatchtimeStep) {
+            val tracking = tracking ?: return
+            if (silenced || unreachable) return
+            if (step.playbackPingDue || step.delayplayDue || step.flush != null) {
+                if (!enabled()) {
+                    silenced = true
+                    return
+                }
+            }
+            if (step.playbackPingDue && !sendPlayback(tracking)) return
+            if (!playbackAccepted) return
+            if (step.delayplayDue) delayplayOwed = true
+            if (delayplayOwed && wallMs() >= nextDelayplayTryMs) {
+                val code = streamRepository.sendDelayplayPing(tracking, ping(tracking, null))
+                if (code == 0) {
+                    nextDelayplayTryMs = wallMs() + RETRY_DELAY_MS
+                } else {
+                    delayplayOwed = false
+                    Logger.d(TAG, "Delayplay for $videoId answered $code")
+                }
+            }
+            if (!atrSent && tracker.playedMs >= ATR_AFTER_MS) {
+                atrSent = true
+                streamRepository.sendAtrPing(tracking, playlistId)
+            }
+            step.flush?.let { streamRepository.sendWatchtimePing(tracking, ping(tracking, it)) }
+        }
+
+        private suspend fun sendPlayback(tracking: PlaybackTracking): Boolean {
+            var code = streamRepository.sendPlaybackPing(tracking, playbackPing(tracking))
+            if (code in PlaybackPingStatus.NO_ACCOUNT_CODES) {
+                Logger.w(TAG, "Not reporting $videoId: no signed-in account ($code)")
+                silenced = true
+                return false
+            }
+            if (code !in 200..299) {
+                delay(RETRY_DELAY_MS)
+                code = streamRepository.sendPlaybackPing(tracking, playbackPing(tracking))
+            }
+            if (code !in 200..299) {
+                Logger.w(TAG, "Playback ping for $videoId rejected ($code)")
+                if (code == 0) unreachable = true else silenced = true
+                return false
+            }
+            playbackAccepted = true
+            Logger.d(TAG, "Reporting $videoId")
+            scope.launch { flushPending() }
+            return true
+        }
+
+        private fun playbackPing(tracking: PlaybackTracking) =
+            ping(tracking, null).copy(
+                nextFlushWallMs = tracker.nextFlushWallMs,
+                delaySeconds = tracking.delayplayAfterSeconds.takeIf { tracking.delayplayUrl != null },
+            )
+
+        private fun ping(
+            tracking: PlaybackTracking,
+            flush: WatchtimeFlush?,
+        ) = VideostatsPing(
+            cpn = tracking.cpn,
+            videoId = videoId,
+            playlistId = playlistId,
+            mediaTimeMs = flush?.mediaTimeMs ?: tracker.positionMs,
+            wallTimeMs = flush?.wallTimeMs ?: wallMs(),
+            lengthSeconds = lastDurationMs.takeIf { it > 0 }?.div(1000),
+            playing = flush?.playing,
+            segments = flush?.segments.orEmpty(),
+            final = flush?.final == true,
+            volume = volume(),
+            muted = muted(),
+            autoplay = autoplay,
+            repeatMode = repeatMode(),
+            nextFlushWallMs = flush?.nextFlushWallMs,
+        )
     }
 
     private data class PendingListen(
         val videoId: String,
         val playlistId: String?,
-        val seconds: Float,
-        val finished: Boolean,
+        val playedMs: Long,
+        val wallMs: Long,
+        val segments: List<PlayedSegment>,
     ) {
-        fun encode() = listOf(videoId, playlistId.orEmpty(), seconds.toString(), if (finished) "1" else "0").joinToString("|")
+        fun encode() =
+            listOf(
+                FORMAT_V2,
+                videoId,
+                playlistId.orEmpty(),
+                playedMs.toString(),
+                wallMs.toString(),
+                segments.takeLast(MAX_PENDING_SEGMENTS).joinToString(";") { "${it.startMs}-${it.endMs}" },
+            ).joinToString("|")
 
         companion object {
+            private const val FORMAT_V2 = "2"
+            private const val MAX_PENDING_SEGMENTS = 50
+
             fun decode(line: String): PendingListen? {
                 val parts = line.split("|")
+                if (parts.size == 6 && parts[0] == FORMAT_V2 && parts[1].isNotBlank()) {
+                    val segments =
+                        parts[5].split(";").filter { it.isNotBlank() }.map { range ->
+                            val bounds = range.split("-").mapNotNull { it.toLongOrNull() }
+                            if (bounds.size != 2) return null
+                            PlayedSegment(bounds[0], bounds[1])
+                        }
+                    return PendingListen(
+                        videoId = parts[1],
+                        playlistId = parts[2].ifBlank { null },
+                        playedMs = parts[3].toLongOrNull() ?: return null,
+                        wallMs = parts[4].toLongOrNull() ?: return null,
+                        segments = segments,
+                    )
+                }
                 if (parts.size != 4 || parts[0].isBlank()) return null
-                return PendingListen(parts[0], parts[1].ifBlank { null }, parts[2].toFloatOrNull() ?: return null, parts[3] == "1")
+                val playedMs = ((parts[2].toFloatOrNull() ?: return null) * 1000).toLong()
+                return PendingListen(parts[0], parts[1].ifBlank { null }, playedMs, playedMs, listOf(PlayedSegment(0, playedMs)))
             }
         }
     }
@@ -183,7 +276,7 @@ class PlaybackReporter(
     private suspend fun addPending(listen: PendingListen) =
         pendingMutex.withLock {
             writePending((readPending() + listen).takeLast(MAX_PENDING))
-            Logger.d(TAG, "Kept offline listen of ${listen.videoId} (${listen.seconds.toInt()} s)")
+            Logger.d(TAG, "Kept listen of ${listen.videoId} (${listen.playedMs / 1000} s) to send later")
         }
 
     private suspend fun flushPending() =
@@ -193,36 +286,58 @@ class PlaybackReporter(
             val left = mutableListOf<PendingListen>()
             for (listen in pending) {
                 val sent =
-                    runCatching {
-                        val tracking = streamRepository.getPlaybackTracking(listen.videoId) ?: return@runCatching false
-                        val init =
-                            streamRepository
-                                .initPlayback(tracking.playbackUrl, tracking.atrUrl, tracking.watchtimeUrl, tracking.cpn, listen.playlistId)
-                                .firstOrNull()
-                        if (init == null || init.first !in 200..299) return@runCatching false
-                        if (listen.seconds > init.second) {
-                            val marks = arrayListOf(FIRST_SEGMENT_END, init.second, listen.seconds)
-                            streamRepository.updateWatchTime(tracking.watchtimeUrl, marks, tracking.cpn, listen.playlistId).firstOrNull()
-                        }
-                        if (listen.finished) {
-                            streamRepository.updateWatchTimeFull(tracking.watchtimeUrl, tracking.cpn, listen.playlistId).firstOrNull()
-                        }
-                        true
-                    }.getOrDefault(false)
+                    try {
+                        sendPending(listen)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        false
+                    }
                 if (!sent) left += listen
             }
             writePending(left)
-            Logger.d(TAG, "Sent ${pending.size - left.size} offline listen(s), ${left.size} left")
+            Logger.d(TAG, "Sent ${pending.size - left.size} kept listen(s), ${left.size} left")
         }
 
+    private suspend fun sendPending(listen: PendingListen): Boolean {
+        if (!enabled()) return false
+        val tracking = streamRepository.getPlaybackTracking(listen.videoId) ?: return false
+        val end = listen.segments.lastOrNull()?.endMs ?: listen.playedMs
+        val base =
+            VideostatsPing(
+                cpn = tracking.cpn,
+                videoId = listen.videoId,
+                playlistId = listen.playlistId,
+                mediaTimeMs = listen.segments.firstOrNull()?.startMs ?: 0,
+                wallTimeMs = 0,
+                volume = 100,
+                muted = false,
+            )
+        val delaySeconds = tracking.delayplayAfterSeconds.takeIf { tracking.delayplayUrl != null }
+        val playback = streamRepository.sendPlaybackPing(tracking, base.copy(delaySeconds = delaySeconds))
+        if (playback !in 200..299) return false
+        if (delaySeconds != null && listen.playedMs > 0 && listen.playedMs >= delaySeconds * 1000L) {
+            streamRepository.sendDelayplayPing(tracking, base.copy(mediaTimeMs = end, wallTimeMs = listen.wallMs))
+        }
+        streamRepository.sendWatchtimePing(
+            tracking,
+            base.copy(
+                mediaTimeMs = end,
+                wallTimeMs = listen.wallMs,
+                playing = false,
+                segments = listen.segments.ifEmpty { listOf(PlayedSegment(end, end)) },
+                final = true,
+            ),
+        )
+        return true
+    }
+
     private companion object {
-        const val FIRST_SEGMENT_END = 5.54f
         const val OBSERVE_MS = 1_000L
-        const val TICK_S = 20f
         const val RETRY_DELAY_MS = 3_000L
-        const val END_MARGIN_S = 3f
-        const val MIN_FINAL_SEGMENT_S = 2f
-        const val MIN_OFFLINE_LISTEN_S = 30f
+        const val END_MARGIN_MS = 1_000L
+        const val ATR_AFTER_MS = 5_000L
+        const val MIN_QUEUED_LISTEN_MS = 10_000L
         const val MAX_PENDING = 100
 
         val YOUTUBE_LIST_PREFIXES = listOf("PL", "OLAK", "RD", "LM", "UU", "OL", "MPRE")

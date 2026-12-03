@@ -46,7 +46,8 @@ class WatchtimeTracker(
     private val pending = mutableListOf<PlayedSegment>()
     private val history = mutableListOf<PlayedSegment>()
     private var scheduleIndex = 0
-    private var nextFlushAt: Long? = null
+    var nextFlushWallMs: Long? = null
+        private set
 
     val playedSegments: List<PlayedSegment>
         get() = (history + listOfNotNull(openStart?.let { PlayedSegment(it, positionMs) })).filter { it.endMs > it.startMs }
@@ -65,7 +66,7 @@ class WatchtimeTracker(
             started = true
             playing = true
             openStart = pos
-            nextFlushAt = nextFlushAfter(wallMs)
+            nextFlushWallMs = nextFlushAfter(wallMs)
             return WatchtimeStep(playbackPingDue = true, delayplayDue = checkDelayplay())
         }
         var flush: WatchtimeFlush? = null
@@ -75,24 +76,24 @@ class WatchtimeTracker(
                 advance(wallMs, pos)
                 closeOpen()
                 playing = false
-                nextFlushAt = null
+                nextFlushWallMs = null
                 flush = takeFlush(wallMs, final = false)
             }
             !playing && isPlaying -> {
                 this.positionMs = pos
                 playing = true
                 pending += PlayedSegment(pos, pos)
-                nextFlushAt = nextFlushAfter(wallMs)
+                nextFlushWallMs = nextFlushAfter(wallMs)
                 flush = takeFlush(wallMs, final = false)
                 openStart = pos
             }
             else -> this.positionMs = pos
         }
         lastWallMs = wallMs
-        val due = nextFlushAt
+        val due = nextFlushWallMs
         if (flush == null && playing && due != null && wallMs >= due) {
             closeOpen()
-            nextFlushAt = nextFlushAfter(wallMs)
+            nextFlushWallMs = nextFlushAfter(wallMs)
             flush = takeFlush(wallMs, final = false)
             openStart = this.positionMs
         }
@@ -119,7 +120,7 @@ class WatchtimeTracker(
         if (pending.isEmpty()) pending += PlayedSegment(this.positionMs, this.positionMs)
         lastWallMs = wallMs
         val delayplay = checkDelayplay()
-        nextFlushAt = null
+        nextFlushWallMs = null
         val flush = takeFlush(wallMs, final = true)
         finished = true
         return WatchtimeStep(delayplayDue = delayplay, flush = flush)
@@ -165,7 +166,7 @@ class WatchtimeTracker(
             wallTimeMs = wallMs,
             playing = playing,
             final = final,
-            nextFlushWallMs = nextFlushAt,
+            nextFlushWallMs = nextFlushWallMs,
         )
     }
 
