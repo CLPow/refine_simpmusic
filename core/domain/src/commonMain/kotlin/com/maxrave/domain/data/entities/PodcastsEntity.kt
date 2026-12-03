@@ -35,10 +35,3 @@ data class EpisodeEntity(
     val progress: Float
         get() = if (played) 1f else if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
 }
-
-@Entity(tableName = "rendition_pair")
-data class RenditionPairEntity(
-    @PrimaryKey val videoId: String,
-    val counterpartId: String?,
-    val checkedAt: Long,
-)
