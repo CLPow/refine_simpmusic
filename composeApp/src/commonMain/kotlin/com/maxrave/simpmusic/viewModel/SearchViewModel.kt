@@ -19,6 +19,7 @@ import com.maxrave.logger.LogLevel
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -378,33 +379,25 @@ class SearchViewModel(
         }
     }
 
-    fun searchPodcasts(query: String) {
+    fun searchPodcasts(query: String) =
+        filteredSearch(query, searchRepository.getSearchDataPodcast(query)) { state, list -> state.copy(searchPodcastsResult = list) }
+
+    fun searchEpisodes(query: String) =
+        filteredSearch(query, searchRepository.getSearchDataEpisode(query)) { state, list -> state.copy(searchEpisodesResult = list) }
+
+    private fun <T> filteredSearch(
+        query: String,
+        results: Flow<Resource<T>>,
+        apply: (SearchScreenState, T) -> SearchScreenState,
+    ) {
         _searchScreenUIState.value = SearchScreenUIState.Loading
         filterJob?.cancel()
         filterJob = viewModelScope.launch {
-            searchRepository.getSearchDataPodcast(query).collect { values ->
+            results.collect { values ->
                 if (_searchScreenState.value.query.isNotBlank() && _searchScreenState.value.query != query) return@collect
                 when (values) {
                     is Resource.Success -> {
-                        values.data?.let { list -> _searchScreenState.update { it.copy(searchPodcastsResult = list) } }
-                        _searchScreenUIState.value = SearchScreenUIState.Success
-                    }
-
-                    is Resource.Error -> _searchScreenUIState.value = SearchScreenUIState.Error
-                }
-            }
-        }
-    }
-
-    fun searchEpisodes(query: String) {
-        _searchScreenUIState.value = SearchScreenUIState.Loading
-        filterJob?.cancel()
-        filterJob = viewModelScope.launch {
-            searchRepository.getSearchDataEpisode(query).collect { values ->
-                if (_searchScreenState.value.query.isNotBlank() && _searchScreenState.value.query != query) return@collect
-                when (values) {
-                    is Resource.Success -> {
-                        values.data?.let { list -> _searchScreenState.update { it.copy(searchEpisodesResult = list) } }
+                        values.data?.let { data -> _searchScreenState.update { apply(it, data) } }
                         _searchScreenUIState.value = SearchScreenUIState.Success
                     }
 
