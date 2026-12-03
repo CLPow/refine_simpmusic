@@ -135,7 +135,7 @@ class PlaybackReporter(
             } finally {
                 withContext(NonCancellable) {
                     if (!silenced && !tracker.finished) handle(tracker.finish(wallMs(), null, lastDurationMs))
-                    if (!silenced && (!playbackAccepted || delayplayOwed) && tracker.playedMs >= MIN_QUEUED_LISTEN_MS) {
+                    if (!silenced && !playbackAccepted && tracker.playedMs >= MIN_QUEUED_LISTEN_MS) {
                         addPending(PendingListen(videoId, playlistId, tracker.playedMs, tracker.lastWallMs, tracker.playedSegments))
                     }
                 }
@@ -284,24 +284,30 @@ class PlaybackReporter(
             val pending = readPending()
             if (pending.isEmpty()) return@withLock
             val left = mutableListOf<PendingListen>()
-            for (listen in pending) {
-                val sent =
+            pending.forEachIndexed { index, listen ->
+                if (index >= FLUSH_BATCH) {
+                    left += listen
+                    return@forEachIndexed
+                }
+                val outcome =
                     try {
                         sendPending(listen)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        false
+                        PendingOutcome.KEEP
                     }
-                if (!sent) left += listen
+                if (outcome == PendingOutcome.KEEP) left += listen
             }
             writePending(left)
             Logger.d(TAG, "Sent ${pending.size - left.size} kept listen(s), ${left.size} left")
         }
 
-    private suspend fun sendPending(listen: PendingListen): Boolean {
-        if (!enabled()) return false
-        val tracking = streamRepository.getPlaybackTracking(listen.videoId) ?: return false
+    private enum class PendingOutcome { SENT, DROP, KEEP }
+
+    private suspend fun sendPending(listen: PendingListen): PendingOutcome {
+        if (!enabled()) return PendingOutcome.KEEP
+        val tracking = streamRepository.getPlaybackTracking(listen.videoId) ?: return PendingOutcome.DROP
         val end = listen.segments.lastOrNull()?.endMs ?: listen.playedMs
         val base =
             VideostatsPing(
@@ -315,7 +321,9 @@ class PlaybackReporter(
             )
         val delaySeconds = tracking.delayplayAfterSeconds.takeIf { tracking.delayplayUrl != null }
         val playback = streamRepository.sendPlaybackPing(tracking, base.copy(delaySeconds = delaySeconds))
-        if (playback !in 200..299) return false
+        if (playback !in 200..299) {
+            return if (playback in 400..499 && playback != 401 && playback != 403 && playback != 429) PendingOutcome.DROP else PendingOutcome.KEEP
+        }
         if (delaySeconds != null && listen.playedMs > 0 && listen.playedMs >= delaySeconds * 1000L) {
             streamRepository.sendDelayplayPing(tracking, base.copy(mediaTimeMs = end, wallTimeMs = listen.wallMs))
         }
@@ -329,7 +337,7 @@ class PlaybackReporter(
                 final = true,
             ),
         )
-        return true
+        return PendingOutcome.SENT
     }
 
     private companion object {
@@ -338,7 +346,8 @@ class PlaybackReporter(
         const val END_MARGIN_MS = 1_000L
         const val ATR_AFTER_MS = 5_000L
         const val MIN_QUEUED_LISTEN_MS = 10_000L
-        const val MAX_PENDING = 100
+        const val MAX_PENDING = 30
+        const val FLUSH_BATCH = 5
 
         val YOUTUBE_LIST_PREFIXES = listOf("PL", "OLAK", "RD", "LM", "UU", "OL", "MPRE")
 

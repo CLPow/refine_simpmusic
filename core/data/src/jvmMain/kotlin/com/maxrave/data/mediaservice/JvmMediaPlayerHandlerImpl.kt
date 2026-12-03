@@ -792,6 +792,7 @@ class JvmMediaPlayerHandlerImpl(
                     player.shuffleModeEnabled = false
                     _controlState.value = _controlState.value.copy(isShuffle = false)
                 } else {
+                    player.shuffleAutoplayStart = _queueData.value.data.autoplayStartIndex
                     player.shuffleModeEnabled = true
                     _controlState.value = _controlState.value.copy(isShuffle = true)
                 }

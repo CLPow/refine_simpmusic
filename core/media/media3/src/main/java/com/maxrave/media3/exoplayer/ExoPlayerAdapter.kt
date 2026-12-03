@@ -100,17 +100,25 @@ internal class ExoPlayerAdapter(
 
     private var loudnessJob: Job? = null
 
-    private fun outputVolume(): Float = internalVolume * loudnessFactor
+    private val loudnessById = ConcurrentHashMap<String, Float>()
+
+    @Volatile
+    private var ducked = false
+
+    private fun outputVolume(): Float = internalVolume * loudnessFactor * (if (ducked) duckVolumeFactor else 1f)
 
     private fun followLoudness(videoId: String) {
         loudnessJob?.cancel()
-        loudnessFactor = 1.0f
+        val plain = videoId.removePrefix(com.maxrave.common.MERGING_DATA_TYPE.VIDEO)
+        loudnessFactor = loudnessById[plain] ?: 1.0f
         loudnessJob =
             coroutineScope.launch {
-                val plain = videoId.removePrefix(com.maxrave.common.MERGING_DATA_TYPE.VIDEO)
                 streamRepository.getNewFormat(plain).collect { format ->
                     val db = format?.loudnessDb ?: return@collect
-                    loudnessFactor = loudnessGain(db)
+                    val gain = loudnessGain(db)
+                    loudnessById[plain] = gain
+                    if (gain == loudnessFactor) return@collect
+                    loudnessFactor = gain
                     if (playlist.getOrNull(localCurrentMediaItemIndex)?.mediaId == videoId) currentPlayer?.volume = outputVolume()
                 }
             }
@@ -169,6 +177,7 @@ internal class ExoPlayerAdapter(
         AudioManager.OnAudioFocusChangeListener { focusChange ->
             when (focusChange) {
                 AudioManager.AUDIOFOCUS_GAIN -> {
+                    ducked = false
                     currentPlayer?.volume = outputVolume()
                     if (resumeOnFocusGain) {
                         resumeOnFocusGain = false
@@ -188,7 +197,8 @@ internal class ExoPlayerAdapter(
                 }
 
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                    currentPlayer?.volume = outputVolume() * duckVolumeFactor
+                    ducked = true
+                    currentPlayer?.volume = outputVolume()
                 }
             }
         }

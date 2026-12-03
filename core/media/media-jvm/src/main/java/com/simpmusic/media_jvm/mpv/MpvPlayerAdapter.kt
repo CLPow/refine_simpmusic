@@ -104,17 +104,22 @@ class MpvPlayerAdapter(
 
     private var loudnessJob: Job? = null
 
+    private val loudnessById = ConcurrentHashMap<String, Float>()
+
     private fun masterPercent(): Int = (internalVolume * loudnessFactor * 100).toInt()
 
     private fun followLoudness(videoId: String) {
         loudnessJob?.cancel()
-        loudnessFactor = 1.0f
+        val plain = videoId.removePrefix(MERGING_DATA_TYPE.VIDEO)
+        loudnessFactor = loudnessById[plain] ?: 1.0f
         loudnessJob =
             coroutineScope.launch {
-                val plain = videoId.removePrefix(MERGING_DATA_TYPE.VIDEO)
                 streamRepository.getNewFormat(plain).collect { format ->
                     val db = format?.loudnessDb ?: return@collect
-                    loudnessFactor = loudnessGain(db)
+                    val gain = loudnessGain(db)
+                    loudnessById[plain] = gain
+                    if (gain == loudnessFactor) return@collect
+                    loudnessFactor = gain
                     if (playlist.getOrNull(localCurrentMediaItemIndex)?.mediaId == videoId) currentPlayer?.setMasterVolume(masterPercent())
                 }
             }
