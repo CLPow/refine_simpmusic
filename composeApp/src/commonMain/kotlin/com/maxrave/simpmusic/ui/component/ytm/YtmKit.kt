@@ -1,6 +1,36 @@
 package com.maxrave.simpmusic.ui.component.ytm
 
 import com.maxrave.simpmusic.ui.component.RefineControlButton
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.lifecycle.compose.LifecycleStartEffect
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import multiplatform.network.cmptoast.ToastDuration
+import multiplatform.network.cmptoast.ToastGravity
+import multiplatform.network.cmptoast.showToast
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -158,12 +188,20 @@ import simpmusic.composeapp.generated.resources.ytm_page_failed
 val LocalWideLayout = staticCompositionLocalOf { false }
 
 object Ytm {
-    val Background = Color(0xFF030303)
-    val Surface = Color(0xFF212121)
-    val Raised = Color(0xFF2A2A2A)
-    val TextSecondary = Color(0xFFAAAAAA)
+    val Background = Color(0xFF000000)
+    val Surface = Color(0xFF1D1D1D)
+    val Snackbar = Color(0xFF232323)
+    val Menu = Color(0xFF282828)
+    val Raised = Color(0xFF282828)
+    val TextSecondary = Color(0xAAFFFFFF)
+    val TextTertiary = Color(0x90FFFFFF)
+    val IconInactive = Color(0xFF909090)
     val ChipBackground = Color.White.copy(alpha = 0.1f)
+    val ChipOutline = Color.White.copy(alpha = 0.1f)
     val Divider = Color.White.copy(alpha = 0.1f)
+    val MenuDivider = Color(0x15FFFFFF)
+    val SeekEmpty = Color(0xFF999999)
+    val GhostBlock = Color.White.copy(alpha = 0.1f)
 }
 
 // region Top bar and account
@@ -174,7 +212,7 @@ fun YtmTopBar(
     title: String? = null,
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
-    background: Color = Color.Transparent,
+    background: Color = Ytm.Surface,
     showActions: Boolean = true,
 ) {
     var showAccount by remember { mutableStateOf(false) }
@@ -183,7 +221,7 @@ fun YtmTopBar(
             .fillMaxWidth()
             .background(background)
             .windowInsetsPadding(WindowInsets.statusBars)
-            .height(56.dp)
+            .height(48.dp)
             .padding(start = if (onBack != null) 4.dp else 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -228,7 +266,7 @@ fun YtmTopBar(
                 }
             }
             RefineControlButton()
-            AccountAvatar(size = 28.dp, modifier = Modifier.padding(end = 4.dp)) { showAccount = true }
+            AccountAvatar(size = 24.dp, modifier = Modifier.padding(end = 8.dp)) { showAccount = true }
         }
     }
     if (showAccount) {
@@ -238,17 +276,19 @@ fun YtmTopBar(
 
 @Composable
 fun YtmLogo() {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.size(width = 77.dp, height = 26.dp), verticalAlignment = Alignment.CenterVertically) {
         Image(
             painter = painterResource(Res.drawable.logo_mark),
             contentDescription = null,
-            modifier = Modifier.size(28.dp),
+            modifier = Modifier.size(22.dp),
         )
-        Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(3.dp))
         Text(
             "Refine",
-            style = typo().titleLarge.copy(fontSize = 21.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp),
+            style = typo().titleLarge.copy(fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
             color = Color.White,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -1093,6 +1133,242 @@ fun YtmErrorPage(
             )
             YtmOutlinedPill(stringResource(Res.string.retry), onClick = onRetry)
         }
+    }
+}
+
+// endregion
+
+// region Motion and backgrounds
+
+fun <T> ytmPlayerExpandSpec(): FiniteAnimationSpec<T> = tween(durationMillis = 300, easing = FastOutSlowInEasing)
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private class YtmSheetMotionScheme(
+    private val base: MotionScheme,
+) : MotionScheme by base {
+    override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> = ytmPlayerExpandSpec()
+
+    override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> = ytmPlayerExpandSpec()
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun rememberYtmPlayerSheetMotion(): MotionScheme {
+    val base = MaterialTheme.motionScheme
+    return remember(base) { YtmSheetMotionScheme(base) }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun WithMotionScheme(
+    scheme: MotionScheme,
+    content: @Composable () -> Unit,
+) {
+    MaterialTheme(
+        colorScheme = MaterialTheme.colorScheme,
+        motionScheme = scheme,
+        shapes = MaterialTheme.shapes,
+        typography = MaterialTheme.typography,
+        content = content,
+    )
+}
+
+private val YtmScrimAlphas = floatArrayOf(1f, 0.89f, 0.78f, 0.67f, 0.58f, 0.48f, 0.40f, 0.32f, 0.25f, 0.18f, 0.13f, 0.08f, 0.05f, 0.02f, 0.01f, 0f)
+
+fun ytmScrimStops(
+    color: Color,
+    scale: Float = 1f,
+    reversed: Boolean = false,
+): Array<Pair<Float, Color>> =
+    Array(YtmScrimAlphas.size) { i ->
+        val alpha = YtmScrimAlphas[if (reversed) YtmScrimAlphas.lastIndex - i else i]
+        i / YtmScrimAlphas.lastIndex.toFloat() to color.copy(alpha = color.alpha * alpha * scale)
+    }
+
+fun Modifier.ytmArtworkBackground(color: Color): Modifier =
+    drawBehind {
+        drawRect(Brush.verticalGradient(*ytmScrimStops(color), startY = 0f, endY = size.height))
+        val span = YTM_SCRIM_OFFSET.toPx().coerceAtMost(size.height)
+        drawRect(
+            Brush.verticalGradient(*ytmScrimStops(color, scale = 0.45f, reversed = true), startY = size.height - span, endY = size.height),
+            topLeft = Offset(0f, size.height - span),
+            size = Size(size.width, span),
+        )
+    }
+
+private val YTM_SCRIM_OFFSET = 120.dp
+
+// endregion
+
+// region Snackbar
+
+class YtmSnackbarMessage(
+    val text: String,
+    val actionLabel: String?,
+    val onAction: (() -> Unit)?,
+)
+
+object YtmSnackbars {
+    private val hostKeys = MutableStateFlow<List<Any>>(emptyList())
+    private val message = MutableStateFlow<YtmSnackbarMessage?>(null)
+    val hosts: StateFlow<List<Any>> = hostKeys.asStateFlow()
+    val current: StateFlow<YtmSnackbarMessage?> = message.asStateFlow()
+
+    fun show(
+        text: String,
+        actionLabel: String? = null,
+        onAction: (() -> Unit)? = null,
+    ): Boolean {
+        if (hostKeys.value.isEmpty()) return false
+        message.value = YtmSnackbarMessage(text, actionLabel, onAction)
+        return true
+    }
+
+    fun dismiss(shown: YtmSnackbarMessage) {
+        message.compareAndSet(shown, null)
+    }
+
+    internal fun attach(key: Any) = hostKeys.update { it + key }
+
+    internal fun detach(key: Any) = hostKeys.update { it - key }
+}
+
+fun ytmToast(message: String) {
+    if (!YtmSnackbars.show(message)) {
+        showToast(message = message, duration = ToastDuration.Short, gravity = ToastGravity.Bottom)
+    }
+}
+
+private val SnackbarAction = Color(0xFF3EA6FF)
+
+@Composable
+fun YtmSnackbar(
+    message: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier
+            .padding(8.dp)
+            .fillMaxWidth()
+            .shadow(6.dp, RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(4.dp))
+            .background(Ytm.Snackbar)
+            .heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            message,
+            style = typo().bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp),
+            color = Color.White,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 14.dp),
+        )
+        if (actionLabel != null && onAction != null) {
+            TextButton(
+                onClick = onAction,
+                modifier = Modifier.padding(end = 8.dp).heightIn(min = 48.dp).widthIn(max = 128.dp),
+            ) {
+                Text(
+                    actionLabel,
+                    style = typo().bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
+                    color = SnackbarAction,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun YtmSnackbarHost(modifier: Modifier = Modifier) {
+    val key = remember { Any() }
+    LifecycleStartEffect(key) {
+        YtmSnackbars.attach(key)
+        onStopOrDispose { YtmSnackbars.detach(key) }
+    }
+    val hosts by YtmSnackbars.hosts.collectAsState()
+    val current by YtmSnackbars.current.collectAsState()
+    val mine = current.takeIf { hosts.lastOrNull() === key }
+    var shown by remember { mutableStateOf<YtmSnackbarMessage?>(null) }
+    LaunchedEffect(mine) {
+        val message = mine ?: return@LaunchedEffect
+        shown = message
+        delay(if (message.actionLabel != null) SNACKBAR_ACTION_MS else SNACKBAR_MS)
+        YtmSnackbars.dismiss(message)
+    }
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+        AnimatedVisibility(
+            visible = mine != null,
+            enter = fadeIn(tween(150)) + slideInVertically(tween(250, easing = FastOutSlowInEasing)) { it / 2 },
+            exit = fadeOut(tween(150)),
+        ) {
+            shown?.let { message ->
+                YtmSnackbar(
+                    message = message.text,
+                    actionLabel = message.actionLabel,
+                    onAction =
+                        message.onAction?.let { action ->
+                            {
+                                action()
+                                YtmSnackbars.dismiss(message)
+                            }
+                        },
+                )
+            }
+        }
+    }
+}
+
+private const val SNACKBAR_MS = 3_000L
+private const val SNACKBAR_ACTION_MS = 6_000L
+
+// endregion
+
+// region Ghost cards
+
+@Composable
+fun YtmGhostCard(alpha: () -> Float = { 1f }) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .graphicsLayer { this.alpha = alpha() }
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Spacer(Modifier.width(16.dp))
+        GhostBlock(Modifier.size(48.dp))
+        Spacer(Modifier.width(18.dp))
+        Column {
+            GhostBlock(Modifier.padding(vertical = 8.dp).size(width = 86.dp, height = 9.dp))
+            GhostBlock(Modifier.padding(bottom = 4.dp).size(width = 186.dp, height = 9.dp))
+        }
+    }
+}
+
+@Composable
+private fun GhostBlock(modifier: Modifier) {
+    Box(modifier.clip(RoundedCornerShape(2.dp)).background(Ytm.GhostBlock))
+}
+
+@Composable
+fun YtmGhostList(
+    modifier: Modifier = Modifier,
+    rows: Int = 8,
+) {
+    val transition = rememberInfiniteTransition(label = "ghost")
+    val alpha =
+        transition.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "ghostAlpha",
+        )
+    Column(modifier.fillMaxWidth()) {
+        repeat(rows) { YtmGhostCard { alpha.value } }
     }
 }
 

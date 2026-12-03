@@ -35,8 +35,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.map
-import multiplatform.network.cmptoast.ToastGravity
-import multiplatform.network.cmptoast.showToast
+import com.maxrave.simpmusic.ui.component.ytm.ytmToast
 import simpmusic.composeapp.generated.resources.ytm_autoplay
 import simpmusic.composeapp.generated.resources.ytm_autoplay_summary
 import simpmusic.composeapp.generated.resources.ytm_autoplay_off_message
@@ -971,7 +970,7 @@ private fun UpNextTab(
     var savingQueue by remember { mutableStateOf(false) }
     val onAutoplayChange: (Boolean) -> Unit = { enabled ->
         scope.launch { dataStoreManager.setEndlessQueue(enabled) }
-        if (!enabled) showToast(autoplayOffMessage, ToastGravity.Bottom)
+        if (!enabled) ytmToast(autoplayOffMessage)
     }
     if (savingQueue) {
         val localPlaylists by selectionViewModel.listLocalPlaylist.collectAsStateWithLifecycle()

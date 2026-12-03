@@ -233,7 +233,7 @@ fun HomeScreen(
                 },
             ),
     ) {
-        YtmTopBar(navController = navController)
+        YtmTopBar(navController = navController, background = Color.Transparent)
         PullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = {

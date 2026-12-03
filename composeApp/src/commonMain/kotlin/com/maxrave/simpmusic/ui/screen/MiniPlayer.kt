@@ -106,7 +106,7 @@ import simpmusic.composeapp.generated.resources.ytm_unmute
 private val BarColor = Ytm.Surface
 private val TextSecondary = Ytm.TextSecondary
 
-private val YtmRedProgress = Color(0xFFFF0000)
+private val YtmRedProgress = com.maxrave.simpmusic.ui.theme.YtmRed
 
 @Composable
 fun MiniPlayer(
@@ -158,15 +158,15 @@ fun MiniPlayer(
                 .graphicsLayer {
                     translationX = dragX * 0.6f
                     alpha = 1f - (kotlin.math.abs(dragX) / (SWIPE_PX * 4)).coerceIn(0f, 0.6f)
-                }.padding(start = 8.dp, end = 4.dp),
+                }.padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Cover(screenData.thumbnailURL, 40)
-            Spacer(Modifier.width(12.dp))
+            Cover(screenData.thumbnailURL, 48, corner = 0)
+            Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     screenData.nowPlayingTitle,
-                    style = typo().bodyLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium),
+                    style = typo().bodyLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -333,9 +333,9 @@ private fun DesktopSeekBar(
                 colors =
                     SliderDefaults.colors(
                         activeTrackColor = YtmRedProgress,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.2f),
+                        inactiveTrackColor = Ytm.SeekEmpty,
                         disabledActiveTrackColor = YtmRedProgress,
-                        disabledInactiveTrackColor = Color.White.copy(alpha = 0.2f),
+                        disabledInactiveTrackColor = Ytm.SeekEmpty,
                     ),
             )
         },
@@ -366,6 +366,7 @@ private fun DesktopTime(
 private fun Cover(
     url: String?,
     side: Int,
+    corner: Int = 4,
 ) {
     AsyncImage(
         model =
@@ -380,7 +381,7 @@ private fun Cover(
         error = rememberHolderPainter(),
         contentDescription = null,
         contentScale = ContentScale.Crop,
-        modifier = Modifier.size(side.dp).clip(RoundedCornerShape(4.dp)),
+        modifier = Modifier.size(side.dp).clip(RoundedCornerShape(corner.dp)),
     )
 }
 
@@ -413,7 +414,7 @@ private fun ProgressLine(
 ) {
     val timeline by sharedViewModel.timeline.collectAsStateWithLifecycle()
     val fraction = if (timeline.total > 0) (timeline.current.toFloat() / timeline.total).coerceIn(0f, 1f) else 0f
-    Box(Modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = 0.2f))) {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.2f))) {
         Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(color))
     }
 }

@@ -1,7 +1,7 @@
 package com.maxrave.simpmusic.expect
 
 import com.maxrave.logger.Logger
-import multiplatform.network.cmptoast.showToast
+import com.maxrave.simpmusic.ui.component.ytm.ytmToast
 import java.awt.Desktop
 import java.awt.Toolkit
 import java.awt.datatransfer.Clipboard
@@ -15,7 +15,7 @@ actual fun openUrl(url: String) {
     if (openWithSystemLauncher(url)) return
 
     Logger.e(TAG, "Could not open $url by any means")
-    showToast("Could not open the link")
+    ytmToast("Could not open the link")
 }
 
 private fun openWithDesktopApi(url: String): Boolean =
@@ -58,5 +58,5 @@ actual fun shareUrl(
     val stringSelection = StringSelection(url)
     val clipboard: Clipboard = Toolkit.getDefaultToolkit().systemClipboard
     clipboard.setContents(stringSelection, null)
-    showToast("Copied to clipboard")
+    ytmToast("Copied to clipboard")
 }

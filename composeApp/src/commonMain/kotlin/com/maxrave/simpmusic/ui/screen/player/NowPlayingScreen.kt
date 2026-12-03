@@ -41,6 +41,14 @@ import com.maxrave.simpmusic.extension.getColorFromPalette
 import com.maxrave.simpmusic.ui.component.AddToPlaylistModalBottomSheet
 import com.maxrave.simpmusic.ui.component.NowPlayingBottomSheet
 import com.maxrave.simpmusic.ui.component.ytm.openContent
+import com.maxrave.simpmusic.ui.component.ytm.WithMotionScheme
+import com.maxrave.simpmusic.ui.component.ytm.YtmSnackbarHost
+import com.maxrave.simpmusic.ui.component.ytm.rememberYtmPlayerSheetMotion
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Alignment
 import com.maxrave.simpmusic.ui.icon.KeyboardArrowDown
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.navigation.destination.list.ArtistDestination
@@ -60,7 +68,7 @@ import org.koin.compose.viewmodel.koinViewModel
 
 private const val TAG = "NowPlayingScreen"
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @ExperimentalMaterial3Api
 @Composable
 fun NowPlayingScreen(
@@ -81,30 +89,38 @@ fun NowPlayingScreen(
         }
     }
 
-    ModalBottomSheet(
-        modifier =
-            Modifier
-                .fillMaxHeight(),
-        onDismissRequest = {
-            onDismiss()
-        },
-        containerColor = Color.Black,
-        dragHandle = {},
-        sheetMaxWidth = androidx.compose.ui.unit.Dp.Unspecified,
-        scrimColor = Color.Black.copy(alpha = .5f),
-        sheetState = sheetState,
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
-        shape = RectangleShape,
-    ) {
-        NowPlayingScreenContent(
-            sharedViewModel = sharedViewModel,
-            navController = navController,
-            isExpanded = sheetState.currentValue == SheetValue.Expanded,
-            dismissIcon = SimpIcons.KeyboardArrowDown,
-            onDismiss = {
-                hideSheet()
+    val contentMotion = MaterialTheme.motionScheme
+    WithMotionScheme(rememberYtmPlayerSheetMotion()) {
+        ModalBottomSheet(
+            modifier =
+                Modifier
+                    .fillMaxHeight(),
+            onDismissRequest = {
+                onDismiss()
             },
-        )
+            containerColor = Color.Black,
+            dragHandle = {},
+            sheetMaxWidth = androidx.compose.ui.unit.Dp.Unspecified,
+            scrimColor = Color.Black.copy(alpha = .5f),
+            sheetState = sheetState,
+            contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+            shape = RectangleShape,
+        ) {
+            WithMotionScheme(contentMotion) {
+                Box(Modifier.fillMaxSize()) {
+                    NowPlayingScreenContent(
+                        sharedViewModel = sharedViewModel,
+                        navController = navController,
+                        isExpanded = sheetState.currentValue == SheetValue.Expanded,
+                        dismissIcon = SimpIcons.KeyboardArrowDown,
+                        onDismiss = {
+                            hideSheet()
+                        },
+                    )
+                    YtmSnackbarHost(Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars))
+                }
+            }
+        }
     }
 }
 

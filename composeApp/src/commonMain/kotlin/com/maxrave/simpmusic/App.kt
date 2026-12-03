@@ -10,6 +10,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import com.maxrave.simpmusic.ui.component.ytm.ytmPlayerExpandSpec
+import com.maxrave.simpmusic.ui.component.ytm.YtmSnackbarHost
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -238,6 +240,7 @@ fun App(viewModel: SharedViewModel = koinInject()) {
       CompositionLocalProvider(LocalWideLayout provides isWide) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
+            snackbarHost = { YtmSnackbarHost() },
             bottomBar = {
                 if (isWide) {
                     AnimatedVisibility(isShowMiniPlayer && !(inWindowPlayer && isShowNowPlaylistScreen), enter = slideInVertically { it }, exit = slideOutVertically { it }) {
@@ -248,7 +251,7 @@ fun App(viewModel: SharedViewModel = koinInject()) {
                         Column {
                             AnimatedVisibility(isShowMiniPlayer, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
                                 MiniPlayer(
-                                    Modifier.fillMaxWidth().height(64.dp),
+                                    Modifier.fillMaxWidth().height(68.dp),
                                     onClick = { isShowNowPlaylistScreen = true },
                                     onClose = {
                                         viewModel.stopPlayer()
@@ -283,7 +286,11 @@ fun App(viewModel: SharedViewModel = koinInject()) {
                 }
 
                 if (inWindowPlayer) {
-                    AnimatedVisibility(isShowNowPlaylistScreen, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
+                    AnimatedVisibility(
+                        isShowNowPlaylistScreen,
+                        enter = slideInVertically(ytmPlayerExpandSpec()) { it },
+                        exit = slideOutVertically(ytmPlayerExpandSpec()) { it },
+                    ) {
                         ForceDarkContent {
                             NowPlayingPanel(navController = navController) {
                                 isShowNowPlaylistScreen = false

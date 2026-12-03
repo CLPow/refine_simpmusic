@@ -87,8 +87,9 @@ import simpmusic.composeapp.generated.resources.ytm_guide
 import simpmusic.composeapp.generated.resources.ytm_liked_music
 import simpmusic.composeapp.generated.resources.ytm_new_playlist
 
-private val BarColor = Ytm.Background
-private val Unselected = Ytm.TextSecondary
+private val BarColor = Ytm.Surface
+private val RailColor = Ytm.Background
+private val Unselected = Ytm.IconInactive
 
 enum class YtmTab(
     val destination: Any,
@@ -143,7 +144,7 @@ fun AppBottomNavigationBar(
             .fillMaxWidth()
             .background(BarColor)
             .windowInsetsPadding(NavigationBarDefaults.windowInsets)
-            .height(64.dp),
+            .height(56.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         YtmTab.entries.forEach { tab ->
@@ -159,8 +160,8 @@ fun AppBottomNavigationBar(
                 verticalArrangement = Arrangement.Center,
             ) {
                 Icon(tab.icon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.height(4.dp))
-                Text(stringResource(tab.title), style = typo().bodySmall.copy(fontSize = 12.sp), color = color, maxLines = 1)
+                Spacer(Modifier.height(2.dp))
+                Text(stringResource(tab.title), style = typo().bodySmall.copy(fontSize = 10.sp, lineHeight = 14.sp), color = color, maxLines = 1)
             }
         }
     }
@@ -188,7 +189,7 @@ fun AppNavigationRail(
     Column(
         Modifier
             .fillMaxHeight()
-            .background(BarColor)
+            .background(RailColor)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical))
             .width(if (expanded) 240.dp else 72.dp),
     ) {
@@ -286,7 +287,7 @@ private fun GuidePlaylist(
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 8.dp)) {
         Text(title, style = typo().bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (subtitle.isNotBlank()) {
-            Text(subtitle, style = typo().bodySmall.copy(fontSize = 12.sp), color = Unselected, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = typo().bodySmall.copy(fontSize = 12.sp), color = Ytm.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

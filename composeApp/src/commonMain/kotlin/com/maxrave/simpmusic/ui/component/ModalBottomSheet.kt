@@ -114,8 +114,7 @@ import com.maxrave.simpmusic.viewModel.NowPlayingBottomSheetUIEvent
 import com.maxrave.simpmusic.viewModel.NowPlayingBottomSheetViewModel
 import com.maxrave.simpmusic.viewModel.SharedViewModel
 import kotlinx.coroutines.launch
-import multiplatform.network.cmptoast.ToastGravity
-import multiplatform.network.cmptoast.showToast
+import com.maxrave.simpmusic.ui.component.ytm.ytmToast
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -937,7 +936,7 @@ fun PlaylistBottomSheet(
                     TextButton(
                         onClick = {
                             if (newTitle.isBlank()) {
-                                showToast(playlistNameError, ToastGravity.Bottom)
+                                ytmToast(playlistNameError)
                             } else {
                                 onEditTitle(newTitle)
                                 hideEditTitleBottomSheet()
@@ -1098,7 +1097,7 @@ fun LocalPlaylistBottomSheet(
                     TextButton(
                         onClick = {
                             if (newTitle.isBlank()) {
-                                showToast(playlistNameError, ToastGravity.Bottom)
+                                ytmToast(playlistNameError)
                             } else {
                                 onEditTitle(newTitle)
                                 hideEditTitleBottomSheet()
@@ -1325,11 +1324,11 @@ fun DevLogInBottomSheet(
                 TextButton(
                     onClick = {
                         if (value.isNotEmpty() && value.isNotBlank()) {
-                            showToast(processing, ToastGravity.Bottom)
+                            ytmToast(processing)
                             onDismiss()
                             onDone(value)
                         } else {
-                            showToast(cannotBeEmpty, ToastGravity.Bottom)
+                            ytmToast(cannotBeEmpty)
                         }
                     },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),

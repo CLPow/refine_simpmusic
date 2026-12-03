@@ -38,7 +38,7 @@ fun typo(
     val fontFamily = fontFamily()
 
     val titleColor = if (forceDark) Color.White else colorScheme.onBackground
-    val bodyColor = if (forceDark) Color(0xFFAAAAAA) else colorScheme.onSurfaceVariant
+    val bodyColor = if (forceDark) Color(0xAAFFFFFF) else colorScheme.onSurfaceVariant
 
     return remember(fontFamily, titleColor, bodyColor) { buildTypography(fontFamily, titleColor, bodyColor) }
 }

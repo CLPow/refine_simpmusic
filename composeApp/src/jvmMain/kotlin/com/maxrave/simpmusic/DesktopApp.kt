@@ -64,7 +64,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import multiplatform.network.cmptoast.ToastHost
-import multiplatform.network.cmptoast.showToast
+import com.maxrave.simpmusic.ui.component.ytm.ytmToast
 import okhttp3.OkHttpClient
 import okio.FileSystem
 import org.jetbrains.compose.resources.getString
@@ -173,7 +173,7 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
     val mediaPlayerHandler by inject<MediaPlayerHandler>(MediaPlayerHandler::class.java)
     mediaPlayerHandler.showToast = { type ->
         toastScope.launch {
-            showToast(
+            ytmToast(
                 when (type) {
                     ToastType.ExplicitContent -> getString(Res.string.explicit_content_blocked)
                     ToastType.TrackSkipped -> getString(Res.string.ytm_track_skipped)

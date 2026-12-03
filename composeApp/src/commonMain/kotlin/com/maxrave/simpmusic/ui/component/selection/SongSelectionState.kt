@@ -7,8 +7,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import multiplatform.network.cmptoast.ToastGravity
-import multiplatform.network.cmptoast.showToast
+import com.maxrave.simpmusic.ui.component.ytm.ytmToast
 import org.jetbrains.compose.resources.stringResource
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.max_selection_reached
@@ -67,7 +66,7 @@ class SongSelectionState(
     private fun add(videoId: String): Boolean {
         if (videoId.isBlank() || _selected.contains(videoId)) return true
         if (isFull) {
-            showToast(limitMessage, ToastGravity.Bottom)
+            ytmToast(limitMessage)
             return false
         }
         _selected.add(videoId)
