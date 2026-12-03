@@ -212,14 +212,10 @@ private fun rowFrom(
             description = null,
             isExplicit = explicit,
             playlistId = null,
-            browseId =
-                when (kind) {
-                    SearchRowKind.SONG, SearchRowKind.VIDEO, SearchRowKind.EPISODE -> null
-                    else -> browseId
-                },
+            browseId = if (kind.isPlayable) null else browseId,
             thumbnails = thumbnails,
             title = title,
-            videoId = if (kind == SearchRowKind.SONG || kind == SearchRowKind.VIDEO || kind == SearchRowKind.EPISODE) videoId else null,
+            videoId = if (kind.isPlayable) videoId else null,
             views = null,
             durationSeconds = duration,
             videoType = videoType,

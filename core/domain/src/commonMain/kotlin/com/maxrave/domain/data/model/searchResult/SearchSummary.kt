@@ -3,7 +3,18 @@ package com.maxrave.domain.data.model.searchResult
 import com.maxrave.domain.data.model.home.Content
 import com.maxrave.domain.data.model.streams.YouTubeWatchEndpoint
 
-enum class SearchRowKind { SONG, VIDEO, ALBUM, ARTIST, PLAYLIST, PODCAST, EPISODE }
+enum class SearchRowKind {
+    SONG,
+    VIDEO,
+    ALBUM,
+    ARTIST,
+    PLAYLIST,
+    PODCAST,
+    EPISODE,
+    ;
+
+    val isPlayable: Boolean get() = this == SONG || this == VIDEO || this == EPISODE
+}
 
 data class SearchRow(
     val kind: SearchRowKind,

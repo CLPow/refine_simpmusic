@@ -457,7 +457,7 @@ fun SearchScreen(
                                     }
                                 },
                                 onButton = { top, button ->
-                                    if (top.row.kind == SearchRowKind.SONG || top.row.kind == SearchRowKind.VIDEO || top.row.kind == SearchRowKind.EPISODE) {
+                                    if (top.row.kind.isPlayable) {
                                         openContent(top.row.content, navController, sharedViewModel)
                                     } else {
                                         sharedViewModel.playRadio(button.endpoint, top.row.content.title)
@@ -610,7 +610,7 @@ private fun SummaryRow(
     onMore = onMore,
 )
 
-private fun SearchRow.hasMenu(): Boolean = kind == SearchRowKind.SONG || kind == SearchRowKind.VIDEO || kind == SearchRowKind.EPISODE
+private fun SearchRow.hasMenu(): Boolean = kind.isPlayable
 
 @Composable
 private fun SectionTitle(title: String) {
