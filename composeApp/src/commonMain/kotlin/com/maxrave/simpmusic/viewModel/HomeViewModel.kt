@@ -36,6 +36,7 @@ import simpmusic.composeapp.generated.resources.view_count
 import kotlinx.coroutines.flow.firstOrNull
 import org.jetbrains.compose.resources.getString
 import com.maxrave.domain.repository.AccountRepository
+import com.maxrave.domain.repository.SongRepository
 import com.maxrave.domain.utils.MusicVideoType
 import com.maxrave.domain.utils.toTrack
 import kotlinx.coroutines.async
@@ -45,6 +46,7 @@ class HomeViewModel(
     private val dataStoreManager: DataStoreManager,
     private val homeRepository: HomeRepository,
     private val accountRepository: AccountRepository,
+    private val songVersionLookup: SongRepository,
 ) : BaseViewModel() {
     val signInExpired: StateFlow<Boolean> = accountRepository.signInExpired
 

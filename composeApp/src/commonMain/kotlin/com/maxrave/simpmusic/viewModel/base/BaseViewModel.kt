@@ -7,7 +7,6 @@ import com.maxrave.domain.data.model.browse.album.Track
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.mediaservice.handler.QueueData
 import com.maxrave.logger.LogLevel
-import com.maxrave.domain.repository.SongRepository
 import com.maxrave.logger.Logger
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,7 +27,6 @@ abstract class BaseViewModel :
     ViewModel(),
     KoinComponent {
     protected val mediaPlayerHandler: MediaPlayerHandler by inject<MediaPlayerHandler>()
-    protected val songVersionLookup: SongRepository by inject<SongRepository>()
     private val _nowPlayingVideoId: MutableStateFlow<String> = MutableStateFlow("")
 
     val nowPlayingVideoId: StateFlow<String> get() = _nowPlayingVideoId
