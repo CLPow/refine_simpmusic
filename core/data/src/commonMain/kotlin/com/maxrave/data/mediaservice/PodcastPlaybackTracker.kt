@@ -65,10 +65,7 @@ internal class PodcastPlaybackTracker(
                 thumbnail = track.thumbnails?.lastOrNull()?.url,
             ),
         )
-        val durationMs = withTimeoutOrNull(DURATION_WAIT_MS) {
-            while (player.getPlayerDuration() <= 0L) delay(250)
-            player.getPlayerDuration()
-        } ?: return
+        val durationMs = awaitDuration(id) ?: return
         val saved = podcastDao.getEpisode(id)
         if (saved != null && !saved.played && PodcastPlayback.shouldResume(saved.positionMs, durationMs) && player.getProgress() < RESUME_MIN_MS) {
             Logger.d(TAG, "Resuming episode $id at ${saved.positionMs}")
@@ -83,11 +80,19 @@ internal class PodcastPlaybackTracker(
         }
     }
 
+    private suspend fun awaitDuration(id: String): Long? =
+        withTimeoutOrNull(DURATION_WAIT_MS) {
+            var duration = 0L
+            while (player.getCurrentMediaItem()?.mediaId != id || player.getPlayerDuration().also { duration = it } <= 0L) delay(DURATION_POLL_MS)
+            duration
+        }
+
     private fun nowMs(): Long = kotlin.time.Clock.System.now().toEpochMilliseconds()
 
     private companion object {
         const val TAG = "PodcastPlayback"
         const val DURATION_WAIT_MS = 20_000L
+        const val DURATION_POLL_MS = 250L
         const val SAVE_EVERY_MS = 5_000L
         const val RESUME_MIN_MS = 3_000L
     }
