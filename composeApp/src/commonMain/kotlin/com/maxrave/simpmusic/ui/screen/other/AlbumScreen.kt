@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic.ui.screen.other
 
+import com.maxrave.simpmusic.ui.component.ytm.YtmGhostPage
 import com.maxrave.simpmusic.ui.component.selection.SongSelectionOverlay
 import com.maxrave.simpmusic.ui.component.selection.rememberSongSelectionState
 import com.maxrave.simpmusic.ui.component.ytm.SwipeToQueueRow
@@ -141,7 +142,7 @@ fun AlbumScreen(
     Box(Modifier.fillMaxSize().background(Ytm.Background)) {
         when (uiState.loadState) {
             LocalPlaylistState.PlaylistLoadState.Loading ->
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White) }
+                YtmGhostPage()
             LocalPlaylistState.PlaylistLoadState.Error ->
                 YtmErrorPage(onBack = { navController.navigateUp() }) { viewModel.updateBrowseId(browseId) }
             else ->
@@ -289,7 +290,7 @@ fun NumberedTrackRow(
         Column(Modifier.weight(1f)) {
             Text(
                 track.title,
-                style = typo().bodyLarge.copy(fontSize = 15.sp),
+                style = typo().bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
                 color = if (isCurrent) YtmRed else Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

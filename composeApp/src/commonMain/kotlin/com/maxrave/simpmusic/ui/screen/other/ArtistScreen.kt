@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic.ui.screen.other
 
+import com.maxrave.simpmusic.ui.component.ytm.YtmGhostPage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -115,7 +116,7 @@ fun ArtistScreen(
     Box(Modifier.fillMaxSize().background(Ytm.Background)) {
         when (val s = state) {
             is ArtistScreenState.Loading ->
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White) }
+                YtmGhostPage()
             is ArtistScreenState.Error ->
                 YtmErrorPage(onBack = { navController.navigateUp() }) { viewModel.browseArtist(channelId) }
             is ArtistScreenState.Success -> {
@@ -277,17 +278,17 @@ private class CardItem(
 
 @Composable
 private fun CardRow(cards: List<CardItem>) {
-    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(cards) { card ->
             Column(
                 Modifier.width(152.dp).clickable(onClick = card.onClick),
                 horizontalAlignment = if (card.round) Alignment.CenterHorizontally else Alignment.Start,
             ) {
                 Thumb(card.thumbnail, 152.dp, if (card.round) CircleShape else RoundedCornerShape(4.dp))
-                Spacer(Modifier.height(8.dp))
-                Text(card.title, style = typo().bodyMedium.copy(fontWeight = FontWeight.Medium), color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(4.dp))
+                Text(card.title, style = typo().bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium), color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (card.subtitle.isNotBlank()) {
-                    Text(card.subtitle, style = typo().bodyMedium.copy(fontSize = 13.sp), color = Ytm.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(card.subtitle, style = typo().bodyMedium.copy(fontSize = 14.sp), color = Ytm.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic.ui.screen.other
 
+import com.maxrave.simpmusic.ui.component.ytm.YtmGhostList
 import simpmusic.composeapp.generated.resources.ytm_song_search
 import com.maxrave.simpmusic.ui.icon.GraphicEq
 import com.maxrave.simpmusic.expect.ui.isSongRecognitionSupported
@@ -370,7 +371,7 @@ fun SearchScreen(
         }
         when (uiState) {
             SearchScreenUIState.Loading ->
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White) }
+                YtmGhostList()
 
             SearchScreenUIState.Error ->
                 Column(
@@ -756,13 +757,13 @@ private fun ResultRow(
         when (shape) {
             ThumbShape.Wide -> WideThumb(thumbnail, 96.dp)
             ThumbShape.Round -> Thumb(thumbnail, 56.dp, CircleShape)
-            ThumbShape.Square -> Thumb(thumbnail, 56.dp, RoundedCornerShape(4.dp))
+            ThumbShape.Square -> Thumb(thumbnail, 56.dp, RoundedCornerShape(2.dp))
         }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = typo().bodyLarge.copy(fontSize = 15.sp), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = typo().bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle.isNotBlank()) {
-                Text(subtitle, style = typo().bodyMedium, color = Ytm.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = typo().bodyMedium.copy(fontSize = 14.sp), color = Ytm.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         if (onMore != null) {

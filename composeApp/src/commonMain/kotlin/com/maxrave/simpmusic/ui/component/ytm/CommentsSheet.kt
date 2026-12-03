@@ -407,8 +407,8 @@ private fun CommentRow(
     onReply: (YouTubeComment) -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Avatar(comment.authorAvatar, 32)
-        Spacer(Modifier.width(12.dp))
+        Avatar(comment.authorAvatar, 40)
+        Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             if (comment.isPinned) {
                 Text(stringResource(Res.string.ytm_comments_pinned), style = typo().bodySmall.copy(fontSize = 11.sp), color = Ytm.TextSecondary)

@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic.ui.screen.library
 
+import com.maxrave.simpmusic.ui.component.ytm.YtmGhostList
 import com.maxrave.simpmusic.ui.component.selection.SongSelectionOverlay
 import com.maxrave.simpmusic.ui.component.selection.rememberSongSelectionState
 import androidx.compose.foundation.background
@@ -108,7 +109,7 @@ fun LibraryDynamicPlaylistScreen(
         }
         val list = songs
         if (list == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White) }
+            YtmGhostList()
             return@Column
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {

@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic.ui.component
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.unit.sp
 import com.maxrave.simpmusic.ui.icon.Favorite
 import com.maxrave.simpmusic.ui.icon.ThumbUp
@@ -605,12 +606,12 @@ private fun YtmMenuRow(
     onClick: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(24.dp))
-        Text(label, style = typo().bodyLarge.copy(fontSize = 15.sp), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, style = typo().bodyLarge.copy(fontSize = 16.sp), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -713,13 +714,14 @@ private fun SleepTimerRow(
 ) {
     Text(
         label,
-        style = typo().bodyLarge.copy(fontSize = 15.sp),
+        style = typo().bodyLarge.copy(fontSize = 16.sp),
         color = Color.White,
         modifier =
             Modifier
                 .fillMaxWidth()
+                .heightIn(min = 48.dp)
                 .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
     )
 }
 
@@ -811,11 +813,11 @@ private fun SavePlaylistRow(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Thumb(thumbnail, 48.dp, RoundedCornerShape(4.dp))
+        Thumb(thumbnail, 48.dp, RoundedCornerShape(2.dp))
         Spacer(Modifier.width(16.dp))
         Text(
             title,
-            style = typo().bodyLarge.copy(fontSize = 15.sp),
+            style = typo().bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
             color = if (added) Ytm.TextSecondary else Color.White,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

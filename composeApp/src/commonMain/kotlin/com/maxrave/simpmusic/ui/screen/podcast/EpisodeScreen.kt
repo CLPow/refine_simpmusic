@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic.ui.screen.podcast
 
+import com.maxrave.simpmusic.ui.component.ytm.YtmGhostPage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -92,7 +93,7 @@ fun EpisodeScreen(
     Box(Modifier.fillMaxSize().background(Ytm.Background)) {
         when (uiState.loadState) {
             PodcastLoadState.Loading ->
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White) }
+                YtmGhostPage()
 
             PodcastLoadState.Error ->
                 YtmErrorPage(

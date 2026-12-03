@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic.ui.screen.other
 
+import com.maxrave.simpmusic.ui.component.ytm.YtmGhostPage
 import com.maxrave.simpmusic.ui.component.selection.SongSelectionOverlay
 import com.maxrave.simpmusic.ui.component.selection.rememberSongSelectionState
 import com.maxrave.simpmusic.viewModel.QueueItemKind
@@ -149,7 +150,7 @@ fun PlaylistScreen(
     Box(Modifier.fillMaxSize().background(Ytm.Background)) {
         when (val state = uiState) {
             is PlaylistUIState.Loading ->
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White) }
+                YtmGhostPage()
             is PlaylistUIState.Error ->
                 YtmErrorPage(onBack = { navController.navigateUp() }) { viewModel.getData(id) }
             is PlaylistUIState.Success -> {

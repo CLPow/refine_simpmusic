@@ -385,7 +385,7 @@ fun AccountMenuSheet(
                 }
             }
         }
-        HorizontalDivider(color = Ytm.Divider)
+        HorizontalDivider(color = Ytm.MenuDivider)
         AccountMenuRow(SimpIcons.History, stringResource(Res.string.ytm_history)) {
             onDismiss()
             navController.navigate(RecentlySongsDestination) { launchSingleTop = true }
@@ -433,12 +433,12 @@ private fun AccountMenuRow(
     onClick: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = Color.White)
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(24.dp))
-        Text(label, style = typo().bodyLarge.copy(fontSize = 15.sp), color = Color.White)
+        Text(label, style = typo().bodyLarge.copy(fontSize = 16.sp), color = Color.White)
     }
 }
 
@@ -477,13 +477,14 @@ fun YtmChip(
             .height(32.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(if (selected) Color.White else Ytm.ChipBackground)
+            .then(if (selected) Modifier else Modifier.border(1.dp, Ytm.ChipOutline, RoundedCornerShape(8.dp)))
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
-            style = typo().bodyMedium.copy(fontWeight = FontWeight.Medium),
+            style = typo().bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
             color = if (selected) Color.Black else Color.White,
             maxLines = 1,
         )
@@ -528,7 +529,8 @@ fun YtmShelfHeader(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 12.dp),
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -537,17 +539,24 @@ fun YtmShelfHeader(
         ) {
             if (thumbnail != null) {
                 Thumb(thumbnail, 40.dp, if (roundThumbnail) CircleShape else RoundedCornerShape(4.dp))
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(16.dp))
             }
             Column {
                 if (!strapline.isNullOrBlank()) {
-                    Text(strapline, style = typo().bodyMedium, color = Ytm.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        strapline,
+                        style = typo().bodyMedium.copy(fontSize = 14.sp),
+                        color = Ytm.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
                 }
                 Text(
                     title,
-                    style = typo().headlineSmall.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold),
+                    style = typo().headlineSmall.copy(fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
                     color = Color.White,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -658,7 +667,7 @@ fun YtmShelf(
             LazyRow(
                 state = rowState,
                 contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(if (wideLayout) 24.dp else 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (wideLayout) 24.dp else 8.dp),
             ) {
                 items(contents) { content ->
                     YtmCard(
@@ -823,7 +832,7 @@ fun YtmCard(
                 if (isArtist) CircleShape else RoundedCornerShape(4.dp),
             )
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
             content.title,
             style = typo().bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
@@ -833,7 +842,7 @@ fun YtmCard(
         )
         val subtitle = content.subtitle()
         if (subtitle.isNotBlank()) {
-            Text(subtitle, style = typo().bodyMedium.copy(fontSize = 13.sp), color = Ytm.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = typo().bodyMedium.copy(fontSize = 14.sp), color = Ytm.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -894,19 +903,19 @@ fun YtmSongRow(
         if (leading != null) {
             leading()
         } else {
-            Thumb(thumbnail, 48.dp, RoundedCornerShape(4.dp))
+            Thumb(thumbnail, 48.dp, RoundedCornerShape(2.dp))
         }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 title,
-                style = typo().bodyLarge.copy(fontSize = 15.sp),
+                style = typo().bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
                 color = if (isCurrent) YtmRed else Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (subtitle.isNotBlank()) {
-                Text(subtitle, style = typo().bodyMedium, color = Ytm.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = typo().bodyMedium.copy(fontSize = 14.sp), color = Ytm.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         if (onMore != null && selected == null) {
@@ -1373,3 +1382,10 @@ fun YtmGhostList(
 }
 
 // endregion
+
+@Composable
+fun YtmGhostPage() {
+    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).padding(top = 48.dp)) {
+        YtmGhostList()
+    }
+}

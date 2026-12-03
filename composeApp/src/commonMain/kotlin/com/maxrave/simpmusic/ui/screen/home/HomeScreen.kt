@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic.ui.screen.home
 
+import com.maxrave.simpmusic.ui.component.ytm.YtmGhostList
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.graphicsLayer
 import coil3.compose.AsyncImage
@@ -275,7 +276,7 @@ fun HomeScreen(
                 }
                 if (homeData.isEmpty()) {
                     item(key = "state") {
-                        Box(Modifier.fillMaxWidth().padding(top = 96.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxWidth().padding(top = if ((offline && !loading) || failed) 96.dp else 8.dp), contentAlignment = Alignment.Center) {
                             if (offline && !loading) {
                                 Column(
                                     Modifier.padding(horizontal = 32.dp),
@@ -311,7 +312,7 @@ fun HomeScreen(
                                     YtmOutlinedPill(stringResource(Res.string.retry)) { viewModel.getHomeItemList(params) }
                                 }
                             } else {
-                                CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp))
+                                YtmGhostList()
                             }
                         }
                     }
