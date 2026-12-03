@@ -2,6 +2,11 @@ package com.maxrave.simpmusic.ui.widget
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Shader
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.sp
@@ -91,9 +96,10 @@ internal object WidgetStyle {
 internal suspend fun Context.loadWidgetArtwork(
     url: String?,
     px: Int = WIDGET_ART_PX,
+    circle: Boolean = false,
 ): Bitmap? {
     if (url.isNullOrBlank()) return null
-    return WidgetArtCache.get(this, url, px)
+    return WidgetArtCache.get(this, url, px, circle)
 }
 
 private object WidgetArtCache {
@@ -105,15 +111,32 @@ private object WidgetArtCache {
         context: Context,
         url: String,
         px: Int,
+        circle: Boolean,
     ): Bitmap? =
         mutex.withLock {
             val key = "$px@$url"
-            entries[key]?.let { return@withLock it }
-            val bitmap = runCatching { context.decodeWidgetArtwork(url, px) }.getOrNull() ?: return@withLock null
-            entries[key] = bitmap
+            val circleKey = "circle@$key"
+            if (circle) entries[circleKey]?.let { return@withLock it }
+            val square =
+                entries[key]
+                    ?: (runCatching { context.decodeWidgetArtwork(url, px) }.getOrNull() ?: return@withLock null)
+                        .also { entries[key] = it }
+            val bitmap = if (circle) square.toCircle().also { entries[circleKey] = it } else square
             while (entries.size > MAX_ENTRIES) entries.remove(entries.keys.first())
             bitmap
         }
+}
+
+private fun Bitmap.toCircle(): Bitmap {
+    val side = minOf(width, height)
+    val out = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+    val shader =
+        BitmapShader(this, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+            setLocalMatrix(Matrix().apply { setTranslate(-(width - side) / 2f, -(height - side) / 2f) })
+        }
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader = shader }
+    Canvas(out).drawCircle(side / 2f, side / 2f, side / 2f, paint)
+    return out
 }
 
 private suspend fun Context.decodeWidgetArtwork(

@@ -3,6 +3,7 @@ package com.maxrave.simpmusic.ui.widget
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -100,8 +101,9 @@ class TurntableWidget :
                 val thumbnail = if (idle) fallback?.thumbnails else screenData.thumbnailURL
 
                 var artwork by remember { mutableStateOf<Bitmap?>(null) }
-                LaunchedEffect(thumbnail) {
-                    artwork = context.loadWidgetArtwork(thumbnail)
+                val circleArt = layout == Layout.Square && Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+                LaunchedEffect(thumbnail, circleArt) {
+                    artwork = context.loadWidgetArtwork(thumbnail, circle = circleArt)
                 }
 
                 var recent by remember { mutableStateOf<List<RecentTile>>(emptyList()) }
