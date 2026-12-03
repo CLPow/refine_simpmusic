@@ -51,6 +51,10 @@ import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.window.Window
 import com.maxrave.domain.lyrics.stripRichSyncTimestamps
 import com.maxrave.domain.manager.DataStoreManager
+import com.maxrave.simpmusic.lyrics.activeLyricIndex
+import com.maxrave.simpmusic.lyrics.lyricTimings
+import com.maxrave.simpmusic.lyrics.nextLyricIndex
+import androidx.compose.runtime.produceState
 import com.maxrave.simpmusic.ui.icon.Close
 import com.maxrave.simpmusic.ui.icon.Pause
 import com.maxrave.simpmusic.ui.icon.PlayArrow
@@ -72,7 +76,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import java.awt.GraphicsEnvironment
 import java.awt.Point
 import java.awt.Rectangle
@@ -95,7 +98,10 @@ fun DesktopLyricsWindow(
     val locked by dataStore.getString(DesktopSettings.DESKTOP_LYRICS_LOCKED).collectAsState(null)
     val isLocked = locked == DataStoreManager.TRUE
     val scope = rememberCoroutineScope()
-    val startPosition = remember { restorePosition(runBlocking { dataStore.getString(DesktopSettings.DESKTOP_LYRICS_POSITION).first() }) }
+    val loadedPosition by produceState<Point?>(null) {
+        value = restorePosition(dataStore.getString(DesktopSettings.DESKTOP_LYRICS_POSITION).first())
+    }
+    val startPosition = loadedPosition ?: return
     val moves = remember { MutableStateFlow(startPosition) }
     LaunchedEffect(Unit) {
         moves.debounce(400).collect { p ->
@@ -182,20 +188,30 @@ private fun LyricsLines(sharedViewModel: SharedViewModel) {
     val lyrics = data.lyricsData?.lyrics
     val lines = lyrics?.lines.orEmpty()
     val synced = lines.isNotEmpty() && lyrics?.syncType != null && lyrics.syncType != "UNSYNCED"
-    val starts = remember(lines) { lines.map { it.startTimeMs.toLongOrNull() ?: 0L } }
-    val active by remember(starts, synced) {
+    val timings = remember(lines) { lyricTimings(lines) }
+    val shown by remember(timings, synced) {
         derivedStateOf {
             val now = timeline.value.current
-            if (!synced || now <= 0) -1 else starts.indexOfLast { it <= now }
+            if (!synced || timings.isEmpty() || now <= 0 || now < timings.first().startMs) {
+                null
+            } else {
+                activeLyricIndex(timings, now) to nextLyricIndex(timings, now)
+            }
         }
     }
     val title = data.nowPlayingTitle
     if (title.isBlank()) return
     val (current, next) =
-        if (active >= 0) {
-            lines[active].words.display() to lines.getOrNull(active + 1)?.words?.display().orEmpty()
-        } else {
-            title to data.artistName
+        when (val position = shown) {
+            null -> title to data.artistName
+            else -> {
+                val (active, upcoming) = position
+                if (active >= 0) {
+                    lines[active].words.display() to lines.getOrNull(active + 1)?.words?.display().orEmpty()
+                } else {
+                    "♪" to lines.getOrNull(upcoming)?.words?.display().orEmpty()
+                }
+            }
         }
     val family = fontFamily()
     val shadow = Shadow(Color.Black.copy(alpha = 0.9f), Offset(0f, 2f), blurRadius = 8f)
