@@ -3,12 +3,19 @@ package com.maxrave.domain.mediaservice
 object PodcastPlayback {
     const val SPEED_KEY = "podcast_speed"
     const val EPISODE_VIDEO_TYPE = "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
-    val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+    const val MIN_SPEED = 0.25f
+    const val MAX_SPEED = 2f
+    const val SPEED_STEP = 0.05f
 
     private const val PLAYED_FRACTION = 0.95
     private const val MIN_RESUME_MS = 5_000L
 
-    fun speedOf(stored: String?): Float = stored?.toFloatOrNull()?.takeIf { it in SPEEDS } ?: 1f
+    fun speedOf(stored: String?): Float = stored?.toFloatOrNull()?.takeIf { it in MIN_SPEED..MAX_SPEED }?.let(::snapSpeed) ?: 1f
+
+    fun snapSpeed(speed: Float): Float {
+        val steps = kotlin.math.round((speed.coerceIn(MIN_SPEED, MAX_SPEED) - MIN_SPEED) / SPEED_STEP)
+        return kotlin.math.round((MIN_SPEED + steps * SPEED_STEP) * 100f) / 100f
+    }
 
     fun isPlayed(
         positionMs: Long,

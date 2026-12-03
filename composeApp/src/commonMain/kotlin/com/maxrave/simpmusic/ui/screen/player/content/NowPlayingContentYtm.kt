@@ -180,6 +180,24 @@ import androidx.compose.ui.semantics.stateDescription
 import com.maxrave.simpmusic.expect.ui.PlatformBackHandler
 import com.maxrave.simpmusic.extension.KeepScreenOn
 import com.maxrave.simpmusic.ui.component.ytm.Ytm
+import com.maxrave.simpmusic.ui.component.ytm.YtmGhostList
+import com.maxrave.simpmusic.lyrics.activeLyricIndex
+import com.maxrave.simpmusic.lyrics.lyricTimings
+import com.maxrave.simpmusic.ui.component.ytm.ytmArtworkBackground
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import simpmusic.composeapp.generated.resources.ytm_forward_30
+import simpmusic.composeapp.generated.resources.ytm_playback_speed
+import simpmusic.composeapp.generated.resources.ytm_rewind_10
+import simpmusic.composeapp.generated.resources.ytm_speed_faster
+import simpmusic.composeapp.generated.resources.ytm_speed_slower
 import com.maxrave.simpmusic.ui.icon.ThumbDown
 import kotlin.time.Clock
 import org.jetbrains.compose.resources.StringResource
@@ -240,21 +258,13 @@ fun NowPlayingContentYtm(
     val showingVideo = renditions?.playingVideo == true
     LaunchedEffect(showingVideo) { if (!showingVideo) fullscreen = false }
     val tint = state.startColor.value.forPlayerBackground()
-    val background =
-        remember(tint) {
-            Brush.verticalGradient(
-                0f to lerp(tint, PageBlack, 0.35f),
-                0.55f to lerp(tint, PageBlack, 0.85f),
-                1f to PageBlack,
-            )
-        }
 
     if (fullscreen) {
         FullscreenVideo(state, actions, onExit = { fullscreen = false })
         return
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(PageBlack).background(background)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(PageBlack).ytmArtworkBackground(tint)) {
         if (maxWidth >= 840.dp) {
             Row(
                 Modifier
@@ -284,7 +294,7 @@ fun NowPlayingContentYtm(
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     val tab = openTab ?: PlayerTab.UpNext
                     TabRow(selected = tab, onSelect = { openTab = it })
-                    Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color.White.copy(alpha = 0.12f)))
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(Ytm.Divider))
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         when (tab) {
                             PlayerTab.UpNext -> UpNextTab(state, actions)
@@ -301,7 +311,7 @@ fun NowPlayingContentYtm(
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 24.dp),
+                .padding(horizontal = PLAYER_PADDING),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             TopBar(state, actions)
@@ -317,17 +327,18 @@ fun NowPlayingContentYtm(
             SeekBar(state, actions)
             Spacer(Modifier.height(4.dp))
             Transport(state, actions)
-            Spacer(Modifier.height(12.dp))
-            TabRow(
-                selected = null,
-                onSelect = { openTab = it },
-                modifier =
-                    Modifier.pointerInput(Unit) {
-                        detectVerticalDragGestures { _, dragAmount ->
-                            if (dragAmount < -12f && openTab == null) openTab = PlayerTab.UpNext
-                        }
-                    },
-            )
+            Spacer(Modifier.height(8.dp))
+            Column(
+                Modifier.pointerInput(Unit) {
+                    detectVerticalDragGestures { _, dragAmount ->
+                        if (dragAmount < -12f && openTab == null) openTab = PlayerTab.UpNext
+                    }
+                },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                DragHandleBar()
+                TabRow(selected = null, onSelect = { openTab = it })
+            }
             Spacer(Modifier.height(4.dp))
         }
 
@@ -365,24 +376,30 @@ private fun SongVideoSwitch(
 ) {
     Row(
         Modifier
-            .clip(RoundedCornerShape(50))
-            .background(Color.White.copy(alpha = 0.12f))
-            .padding(2.dp),
+            .height(36.dp)
+            .clip(RoundedCornerShape(100))
+            .background(SwitchTrack),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         listOf(false, true).forEach { video ->
             val selected = video == videoMode
-            Text(
-                text = stringResource(if (video) Res.string.ytm_mode_video else Res.string.ytm_mode_song),
-                style = typo().bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = if (selected) Color.Black else Color.White.copy(alpha = 0.9f),
-                modifier =
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(if (selected) Color.White else Color.Transparent)
-                        .clickable(enabled = !selected) { onSelect(video) }
-                        .padding(horizontal = 18.dp, vertical = 6.dp),
-            )
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .widthIn(min = 72.dp)
+                    .clip(RoundedCornerShape(100))
+                    .background(if (selected) SwitchSelected else Color.Transparent)
+                    .selectable(selected = selected, enabled = !selected, role = Role.Tab) { onSelect(video) }
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(if (video) Res.string.ytm_mode_video else Res.string.ytm_mode_song),
+                    style = typo().bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
+                    color = Color.White,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -515,7 +532,7 @@ private fun Artwork(
                         queue.getOrNull(page)?.thumbnails?.lastOrNull()?.url
                     }
                 if (isCurrent && showingVideo) {
-                    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)).background(Color.Black)) {
+                    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(ART_CORNER)).background(Color.Black)) {
                         VideoSurface(Modifier.fillMaxSize())
                     }
                 } else {
@@ -549,7 +566,7 @@ private fun CoverImage(
     url: String?,
     onLoaded: ((androidx.compose.ui.graphics.ImageBitmap) -> Unit)?,
     modifier: Modifier = Modifier.fillMaxSize(),
-    corner: Int = 8,
+    corner: Int = 6,
 ) {
     AsyncImage(
         model =
@@ -642,34 +659,119 @@ private fun ActionPills(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SpeedPill() {
     val dataStoreManager: DataStoreManager = koinInject()
     val scope = rememberCoroutineScope()
     val speed by dataStoreManager.playbackSpeed.collectAsState(1f)
     var open by remember { mutableStateOf(false) }
-    Box {
-        Pill(icon = SimpIcons.Speed, label = speedLabel(speed), onClick = { open = true })
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            PodcastPlayback.SPEEDS.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(speedLabel(option), fontWeight = if (option == speed) FontWeight.Bold else FontWeight.Normal) },
-                    onClick = {
-                        open = false
-                        scope.launch {
-                            dataStoreManager.putString(PodcastPlayback.SPEED_KEY, option.toString())
-                            dataStoreManager.setPlaybackSpeed(option)
-                        }
-                    },
-                )
+    Pill(icon = SimpIcons.Speed, label = speedLabel(speed), onClick = { open = true })
+    if (open) {
+        ModalBottomSheet(
+            onDismissRequest = { open = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = SheetColor,
+        ) {
+            PodcastSpeedControl(speed) { chosen ->
+                scope.launch {
+                    dataStoreManager.putString(PodcastPlayback.SPEED_KEY, chosen.toString())
+                    dataStoreManager.setPlaybackSpeed(chosen)
+                }
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PodcastSpeedControl(
+    speed: Float,
+    onSpeed: (Float) -> Unit,
+) {
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    val shown = PodcastPlayback.snapSpeed(dragging ?: speed)
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
+        Text(
+            stringResource(Res.string.ytm_playback_speed),
+            style = typo().titleMedium.copy(fontSize = 16.sp, fontWeight = FontWeight.Medium),
+            color = Color.White,
+            modifier = Modifier.padding(bottom = 16.dp),
+        )
+        Text(
+            speedLabel(shown),
+            style = typo().headlineSmall.copy(fontSize = 24.sp, fontWeight = FontWeight.Bold),
+            color = Color.White,
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            SpeedStepButton("\u2212", stringResource(Res.string.ytm_speed_slower), shown > PodcastPlayback.MIN_SPEED) {
+                onSpeed(PodcastPlayback.snapSpeed(shown - PodcastPlayback.SPEED_STEP))
+            }
+            Slider(
+                value = shown,
+                valueRange = PodcastPlayback.MIN_SPEED..PodcastPlayback.MAX_SPEED,
+                steps = SPEED_SLIDER_STEPS,
+                onValueChange = { dragging = it },
+                onValueChangeFinished = {
+                    dragging?.let { onSpeed(PodcastPlayback.snapSpeed(it)) }
+                    dragging = null
+                },
+                thumb = { Box(Modifier.size(20.dp).clip(CircleShape).background(Color.White)) },
+                track = { sliderState ->
+                    SliderDefaults.Track(
+                        sliderState = sliderState,
+                        modifier = Modifier.height(2.dp),
+                        thumbTrackGapSize = 0.dp,
+                        drawStopIndicator = null,
+                        colors =
+                            SliderDefaults.colors(
+                                activeTrackColor = Color.White,
+                                inactiveTrackColor = Ytm.SeekEmpty,
+                                activeTickColor = Color.Transparent,
+                                inactiveTickColor = Color.Transparent,
+                            ),
+                    )
+                },
+                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+            )
+            SpeedStepButton("+", stringResource(Res.string.ytm_speed_faster), shown < PodcastPlayback.MAX_SPEED) {
+                onSpeed(PodcastPlayback.snapSpeed(shown + PodcastPlayback.SPEED_STEP))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpeedStepButton(
+    symbol: String,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.1f))
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            symbol,
+            style = typo().titleLarge.copy(fontSize = 24.sp, fontWeight = FontWeight.Medium),
+            color = if (enabled) Color.White else Ytm.TextTertiary,
+        )
+    }
+}
+
+private const val SPEED_SLIDER_STEPS = 34
+
 private fun speedLabel(speed: Float): String {
-    val text = if (speed % 1f == 0f) speed.toInt().toString() else speed.toString().trimEnd('0')
-    return "${text}\u00D7"
+    val hundredths = kotlin.math.round(speed * 100f).toInt()
+    return "${hundredths / 100}.${(hundredths % 100).toString().padStart(2, '0')}x"
 }
 
 @Composable
@@ -708,6 +810,7 @@ private fun SeekBar(
     var dragging by remember { mutableStateOf<Float?>(null) }
     val fraction = dragging ?: if (total > 0) (timeline.current.toFloat() / total).coerceIn(0f, 1f) else 0f
     val shown = if (total > 0) (total * fraction).roundToLong() else 0L
+    val thumbSize by animateDpAsState(if (dragging != null) 20.dp else 12.dp, tween(100), label = "seekThumb")
     Column(Modifier.fillMaxWidth()) {
         Slider(
             value = fraction,
@@ -721,21 +824,23 @@ private fun SeekBar(
                 SliderDefaults.colors(
                     thumbColor = Color.White,
                     activeTrackColor = Color.White,
-                    inactiveTrackColor = Color.White.copy(alpha = 0.2f),
+                    inactiveTrackColor = Ytm.SeekEmpty,
                 ),
             thumb = {
-                Box(Modifier.size(12.dp).clip(CircleShape).background(Color.White))
+                Box(Modifier.size(thumbSize).clip(CircleShape).background(Color.White))
             },
             track = { sliderState ->
                 SliderDefaults.Track(
                     sliderState = sliderState,
-                    modifier = Modifier.height(3.dp),
+                    modifier = Modifier.height(2.dp),
                     thumbTrackGapSize = 0.dp,
                     drawStopIndicator = null,
                     colors =
                         SliderDefaults.colors(
                             activeTrackColor = Color.White,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.2f),
+                            inactiveTrackColor = Ytm.SeekEmpty,
+                            disabledActiveTrackColor = Color.White,
+                            disabledInactiveTrackColor = Ytm.SeekEmpty,
                         ),
                 )
             },
@@ -771,20 +876,27 @@ private fun Transport(
     ) {
         val on = stringResource(Res.string.ytm_on)
         val off = stringResource(Res.string.ytm_off)
-        IconButton(
-            onClick = { actions.onUIEvent(UIEvent.Shuffle) },
-            modifier = Modifier.semantics { stateDescription = if (controller.isShuffle) on else off },
-        ) {
-            Icon(SimpIcons.Shuffle, contentDescription = stringResource(Res.string.ytm_shuffle), tint = if (controller.isShuffle) Color.White else TextSecondary)
+        val episode = MusicVideoType.isPodcast(state.artworkQueue.getOrNull(state.currentOrderIndex)?.videoType)
+        if (episode) {
+            SeekStepButton(forward = false, seconds = EPISODE_REWIND_S, label = stringResource(Res.string.ytm_rewind_10)) {
+                seekBy(state, actions, -EPISODE_REWIND_S * 1000L)
+            }
+        } else {
+            IconButton(
+                onClick = { actions.onUIEvent(UIEvent.Shuffle) },
+                modifier = Modifier.semantics { stateDescription = if (controller.isShuffle) on else off },
+            ) {
+                Icon(SimpIcons.Shuffle, contentDescription = stringResource(Res.string.ytm_shuffle), tint = if (controller.isShuffle) Color.White else TextSecondary)
+            }
         }
-        IconButton(onClick = { actions.onUIEvent(UIEvent.Previous) }, modifier = Modifier.size(56.dp)) {
+        IconButton(onClick = { actions.onUIEvent(UIEvent.Previous) }, modifier = Modifier.size(48.dp)) {
             Icon(SimpIcons.SkipPrevious, contentDescription = stringResource(Res.string.ytm_previous), tint = Color.White, modifier = Modifier.size(36.dp))
         }
         PlayDisc(state, actions, 72)
         IconButton(
             onClick = { actions.onUIEvent(UIEvent.Next) },
             enabled = controller.isNextAvailable,
-            modifier = Modifier.size(56.dp),
+            modifier = Modifier.size(48.dp),
         ) {
             Icon(
                 SimpIcons.SkipNext,
@@ -799,14 +911,77 @@ private fun Transport(
                 is RepeatState.None -> off
                 else -> stringResource(Res.string.ytm_repeat_all)
             }
-        IconButton(
-            onClick = { actions.onUIEvent(UIEvent.Repeat) },
-            modifier = Modifier.semantics { stateDescription = repeatState },
-        ) {
-            Icon(
-                if (controller.repeatState is RepeatState.One) SimpIcons.RepeatOne else SimpIcons.Repeat,
-                contentDescription = stringResource(Res.string.ytm_repeat),
-                tint = if (controller.repeatState is RepeatState.None) TextSecondary else Color.White,
+        if (episode) {
+            SeekStepButton(forward = true, seconds = EPISODE_FORWARD_S, label = stringResource(Res.string.ytm_forward_30)) {
+                seekBy(state, actions, EPISODE_FORWARD_S * 1000L)
+            }
+        } else {
+            IconButton(
+                onClick = { actions.onUIEvent(UIEvent.Repeat) },
+                modifier = Modifier.semantics { stateDescription = repeatState },
+            ) {
+                Icon(
+                    if (controller.repeatState is RepeatState.One) SimpIcons.RepeatOne else SimpIcons.Repeat,
+                    contentDescription = stringResource(Res.string.ytm_repeat),
+                    tint = if (controller.repeatState is RepeatState.None) TextSecondary else Color.White,
+                )
+            }
+        }
+    }
+}
+
+private const val EPISODE_REWIND_S = 10
+private const val EPISODE_FORWARD_S = 30
+
+private fun seekBy(
+    state: NowPlayingContentState,
+    actions: NowPlayingContentActions,
+    deltaMs: Long,
+) {
+    val timeline = state.timelineFlow.value
+    if (timeline.total <= 0) return
+    val target = (timeline.current + deltaMs).coerceIn(0L, timeline.total)
+    actions.onSeek(target * 100f / timeline.total)
+}
+
+@Composable
+private fun SeekStepButton(
+    forward: Boolean,
+    seconds: Int,
+    label: String,
+    onClick: () -> Unit,
+) {
+    IconButton(onClick = onClick, modifier = Modifier.semantics { contentDescription = label }) {
+        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val stroke = 2.dp.toPx()
+                val inset = stroke / 2 + 1.dp.toPx()
+                val sweep = 300f
+                val start = if (forward) -60f else -120f
+                drawArc(
+                    color = Color.White,
+                    startAngle = start,
+                    sweepAngle = if (forward) -sweep else sweep,
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2),
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                )
+                val tipX = if (forward) size.width * 0.72f else size.width * 0.28f
+                val head = 5.dp.toPx()
+                val arrow =
+                    Path().apply {
+                        moveTo(tipX + if (forward) head else -head, inset)
+                        lineTo(tipX - if (forward) head * 0.2f else -head * 0.2f, inset - head * 0.8f)
+                        lineTo(tipX - if (forward) head * 0.2f else -head * 0.2f, inset + head * 0.8f)
+                        close()
+                    }
+                drawPath(arrow, Color.White)
+            }
+            Text(
+                seconds.toString(),
+                style = typo().bodySmall.copy(fontSize = 9.sp, lineHeight = 10.sp, fontWeight = FontWeight.Bold),
+                color = Color.White,
             )
         }
     }
@@ -860,8 +1035,8 @@ private fun TabRow(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    text = stringResource(tab.label).uppercase(),
-                    style = typo().bodyMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
+                    text = stringResource(tab.label),
+                    style = typo().bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp),
                     color = if (selected == null || isSelected) Color.White else TextSecondary,
                     maxLines = 1,
                 )
@@ -875,6 +1050,17 @@ private fun TabRow(
             }
         }
     }
+}
+
+@Composable
+private fun DragHandleBar(modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .padding(vertical = 8.dp)
+            .size(width = 40.dp, height = 4.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(Color.White.copy(alpha = 0.3f)),
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -932,8 +1118,9 @@ private fun PlayerSheet(
                 )
             }
         }
+        DragHandleBar(Modifier.align(Alignment.CenterHorizontally))
         TabRow(selected = tab, onSelect = onSelect)
-        Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color.White.copy(alpha = 0.12f)))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Ytm.Divider))
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
                 PlayerTab.UpNext -> UpNextTab(state, actions)
@@ -1158,11 +1345,11 @@ private fun QueueRow(
                 error = rememberHolderPainter(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(4.dp)),
+                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(2.dp)),
             )
             if (isCurrent) {
                 Box(
-                    Modifier.fillMaxSize().clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.55f)),
+                    Modifier.fillMaxSize().clip(RoundedCornerShape(2.dp)).background(Color.Black.copy(alpha = 0.55f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -1178,7 +1365,7 @@ private fun QueueRow(
         Column(Modifier.weight(1f)) {
             Text(
                 track.title,
-                style = typo().bodyLarge.copy(fontSize = 15.sp),
+                style = typo().bodyLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
                 color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1214,16 +1401,9 @@ private fun LyricsTab(
     if (state.controllerState.isPlaying) KeepScreenOn()
     val synced = data.lyrics.syncType != null && data.lyrics.syncType != "UNSYNCED"
     val timeline = state.timelineFlow.collectAsState()
-    val starts = remember(lines) { lines.map { it.startTimeMs.toLongOrNull() ?: 0L } }
-    val active by remember(starts, synced) {
-        derivedStateOf {
-            if (!synced) {
-                -1
-            } else {
-                val now = timeline.value.current
-                starts.indexOfLast { it <= now }.takeIf { now > 0 } ?: -1
-            }
-        }
+    val timings = remember(lines) { lyricTimings(lines) }
+    val active by remember(timings, synced) {
+        derivedStateOf { if (synced) activeLyricIndex(timings, timeline.value.current) else -1 }
     }
     val listState = rememberLazyListState()
     val density = LocalDensity.current
@@ -1267,7 +1447,7 @@ private fun LyricsTab(
                     .fillMaxWidth()
                     .clickable(enabled = synced) {
                         val total = timeline.value.total
-                        if (total > 0) actions.onSeek(starts[index] * 100f / total)
+                        if (total > 0) actions.onSeek(timings[index].startMs * 100f / total)
                     }.padding(vertical = 8.dp),
             ) {
                 Text(
@@ -1314,9 +1494,7 @@ private fun RelatedTab(
     }
     val shelves = related
     if (shelves == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = Color.White)
-        }
+        YtmGhostList(Modifier.padding(top = 8.dp))
         return
     }
     if (shelves.isEmpty()) {
@@ -1330,9 +1508,9 @@ private fun RelatedTab(
             val contents = shelf.contents.filterNotNull()
             Text(
                 shelf.title,
-                style = typo().titleLarge.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                style = typo().titleLarge.copy(fontSize = 24.sp, fontWeight = FontWeight.Bold),
                 color = Color.White,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
             )
             if (shelf.isListShelf) {
                 contents.forEach { content ->
@@ -1346,7 +1524,7 @@ private fun RelatedTab(
             } else {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(contents) { content ->
                         YtmCard(content = content, onClick = { actions.onOpenContent(content) }, width = 136.dp)
@@ -1359,6 +1537,14 @@ private fun RelatedTab(
 }
 
 private const val ARTWORK_MAX_PX = 1080
+
+private val PLAYER_PADDING = 32.dp
+
+private val ART_CORNER = 6.dp
+
+private val SwitchTrack = Color(0xFF1A1A1A)
+
+private val SwitchSelected = Color(0xFF282828)
 
 private const val LYRICS_FOLLOW_PAUSE_MS = 3_000L
 

@@ -26,5 +26,15 @@ class PodcastPlaybackTest {
         assertEquals(1.5f, PodcastPlayback.speedOf("1.5"))
         assertEquals(1f, PodcastPlayback.speedOf("3.0"))
         assertEquals(1f, PodcastPlayback.speedOf(null))
+        assertEquals(0.25f, PodcastPlayback.speedOf("0.25"))
+        assertEquals(1.35f, PodcastPlayback.speedOf("1.35"))
+        assertEquals(1f, PodcastPlayback.speedOf("0.2"))
+    }
+
+    @Test
+    fun speedSnapsToFiveHundredthsWithinRange() {
+        assertEquals(1.05f, PodcastPlayback.snapSpeed(1.049f))
+        assertEquals(0.25f, PodcastPlayback.snapSpeed(0.1f))
+        assertEquals(2f, PodcastPlayback.snapSpeed(2.4f))
     }
 }
