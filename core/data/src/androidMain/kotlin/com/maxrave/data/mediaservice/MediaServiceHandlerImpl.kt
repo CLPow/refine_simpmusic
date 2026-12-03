@@ -211,6 +211,10 @@ internal class MediaServiceHandlerImpl(
             positionMs = { player.currentPosition },
             durationMs = { player.duration },
             isPlaying = { player.isPlaying },
+            volume = { (player.volume * 100).toInt() },
+            muted = { player.volume == 0f },
+            autoplay = queueData.value.data.autoplayStartIndex?.let { player.currentMediaItemIndex >= it } == true,
+            repeatMode = { player.repeatMode },
         )
     }
 
