@@ -1,5 +1,6 @@
 package com.maxrave.data.repository
 
+import com.maxrave.domain.lyrics.videoTitleKey
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

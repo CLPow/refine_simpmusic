@@ -2,6 +2,10 @@ package com.maxrave.data.repository
 
 import com.maxrave.domain.data.model.browse.album.Track
 import com.maxrave.domain.data.model.searchResult.songs.Artist
+import com.maxrave.domain.lyrics.CounterpartCandidate
+import com.maxrave.domain.lyrics.CounterpartTarget
+import com.maxrave.domain.lyrics.artistKey
+import com.maxrave.domain.lyrics.artistQueryName
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
