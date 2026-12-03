@@ -1058,11 +1058,7 @@ fun openContent(
     val playlistId = content.playlistId
     when {
         !videoId.isNullOrEmpty() && com.maxrave.domain.utils.MusicVideoType.isPodcast(content.videoType) ->
-            com.maxrave.simpmusic.ui.component.podcast.playEpisodes(
-                sharedViewModel,
-                emptyList(),
-                com.maxrave.simpmusic.ui.component.podcast.episodeFromContent(content),
-            )
+            sharedViewModel.playEpisodeFromShow(com.maxrave.simpmusic.ui.component.podcast.episodeFromContent(content))
         !browseId.isNullOrEmpty() && browseId.startsWith(com.maxrave.domain.data.model.podcast.PODCAST_SHOW_BROWSE_PREFIX) ->
             navController.navigate(com.maxrave.simpmusic.ui.navigation.destination.list.PodcastDestination(podcastId = browseId))
         !browseId.isNullOrEmpty() && browseId.startsWith("MPED") ->

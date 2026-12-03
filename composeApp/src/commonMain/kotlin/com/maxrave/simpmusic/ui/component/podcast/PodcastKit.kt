@@ -27,7 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import org.koin.compose.koinInject
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,17 +39,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
-import com.maxrave.common.Config
 import com.maxrave.domain.data.entities.EpisodeEntity
 import com.maxrave.domain.data.model.home.Content
 import com.maxrave.domain.data.model.podcast.PodcastEpisode
-import com.maxrave.domain.data.model.podcast.toTrack
-import com.maxrave.domain.mediaservice.handler.PlaylistType
-import com.maxrave.domain.mediaservice.handler.QueueData
-import com.maxrave.domain.repository.PodcastRepository
 import com.maxrave.simpmusic.expect.shareUrl
 import com.maxrave.simpmusic.ui.component.rememberHolderPainter
 import com.maxrave.simpmusic.ui.component.ytm.Ytm
@@ -67,9 +60,7 @@ import com.maxrave.simpmusic.ui.navigation.destination.list.PodcastDestination
 import com.maxrave.simpmusic.ui.theme.YtmRed
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.SharedViewModel
-import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
-import org.koin.mp.KoinPlatform
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.more
 import simpmusic.composeapp.generated.resources.podcast_episode_details
@@ -88,35 +79,14 @@ fun playEpisodes(
     start: PodcastEpisode,
     podcastId: String? = start.podcastId,
     podcastTitle: String? = start.podcastTitle,
-) {
-    val list = episodes.ifEmpty { listOf(start) }
-    val index = list.indexOfFirst { it.videoId == start.videoId }.takeIf { it >= 0 } ?: return
-    val repository = KoinPlatform.getKoin().get<PodcastRepository>()
-    sharedViewModel.viewModelScope.launch {
-        repository.ensureEpisodes(listOf(list[index]))
-        val tracks = list.map { it.toTrack() }
-        sharedViewModel.setQueueData(
-            QueueData.Data(
-                listTracks = ArrayList(tracks),
-                firstPlayedTrack = tracks[index],
-                playlistId = podcastId,
-                playlistName = podcastTitle,
-                playlistType = PlaylistType.PODCAST,
-                continuation = null,
-            ),
-        )
-        sharedViewModel.loadMediaItem(tracks[index], Config.PLAYLIST_CLICK, index)
-        if (list.size > 1) repository.ensureEpisodes(list)
-    }
-}
+) = sharedViewModel.playEpisodes(episodes, start, podcastId, podcastTitle)
 
 fun openEpisode(
     navController: NavController,
     sharedViewModel: SharedViewModel,
     episode: PodcastEpisode,
 ) {
-    val repository = KoinPlatform.getKoin().get<PodcastRepository>()
-    sharedViewModel.viewModelScope.launch { repository.ensureEpisodes(listOf(episode)) }
+    sharedViewModel.ensureEpisode(episode)
     navController.navigate(EpisodeDestination(videoId = episode.videoId, podcastId = episode.podcastId))
 }
 
@@ -328,15 +298,14 @@ fun EpisodeMenuFor(
     showOpenEpisode: Boolean = true,
     showOpenPodcast: Boolean = true,
 ) {
-    val repository = koinInject<PodcastRepository>()
-    val entity by remember(episode.videoId) { repository.observeEpisode(episode.videoId) }.collectAsStateWithLifecycle(null)
+    val entity by remember(episode.videoId) { sharedViewModel.observeEpisode(episode.videoId) }.collectAsStateWithLifecycle(null)
     val savedForLater = entity?.savedForLaterAt != null
     EpisodeMenuSheet(
         episode = episode,
         savedForLater = savedForLater,
         onDismiss = onDismiss,
         onPlay = { playEpisodes(sharedViewModel, queue, episode) },
-        onToggleLater = { sharedViewModel.viewModelScope.launch { repository.setSavedForLater(episode, !savedForLater) } },
+        onToggleLater = { sharedViewModel.setEpisodeSavedForLater(episode, !savedForLater) },
         onOpenEpisode = if (showOpenEpisode) ({ openEpisode(navController, sharedViewModel, episode) }) else null,
         onOpenPodcast =
             episode.podcastId?.takeIf { showOpenPodcast }?.let { id ->

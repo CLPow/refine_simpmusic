@@ -104,7 +104,6 @@ import com.maxrave.simpmusic.ui.navigation.destination.list.PodcastDestination
 import com.maxrave.domain.data.model.podcast.PodcastEpisode
 import com.maxrave.simpmusic.ui.component.podcast.EpisodeMenuFor
 import com.maxrave.simpmusic.ui.component.podcast.episodeFromContent
-import com.maxrave.simpmusic.ui.component.podcast.playEpisodes
 import simpmusic.composeapp.generated.resources.podcast_podcast
 import com.maxrave.simpmusic.ui.navigation.destination.search.SearchDestination
 import com.maxrave.simpmusic.ui.theme.typo
@@ -441,7 +440,7 @@ fun SearchScreen(
                                     subtitle = listOfNotNull(episode.createdDay, episode.podcastTitle).filter { it.isNotBlank() }.joinToString(" • "),
                                     thumbnail = episode.thumbnails.lastOrNull()?.url,
                                     shape = ThumbShape.Wide,
-                                    onClick = { playEpisodes(sharedViewModel, emptyList(), episode) },
+                                    onClick = { sharedViewModel.playEpisodeFromShow(episode) },
                                     onMore = { menuEpisode = episode },
                                 )
                             }

@@ -49,6 +49,11 @@ import com.maxrave.domain.repository.PlaylistRepository
 import com.maxrave.domain.repository.SongRepository
 import com.maxrave.domain.repository.StreamRepository
 import com.maxrave.domain.utils.Resource
+import com.maxrave.domain.data.entities.EpisodeEntity
+import com.maxrave.domain.data.model.podcast.PodcastEpisode
+import com.maxrave.domain.data.model.podcast.toTrack as episodeToTrack
+import com.maxrave.domain.repository.PodcastRepository
+import org.koin.core.component.inject
 import com.maxrave.domain.utils.toLyrics
 import com.maxrave.domain.utils.toLyricsEntity
 import com.maxrave.domain.utils.toSongEntity
@@ -106,6 +111,72 @@ class SharedViewModel(
     private val cacheRepository: CacheRepository,
 ) : BaseViewModel() {
     fun lastPlaybackPingStatus(): PlaybackPingStatus? = streamRepository.lastPlaybackPingStatus()
+
+    private val podcastRepository: PodcastRepository by inject()
+
+    fun playEpisodes(
+        episodes: List<PodcastEpisode>,
+        start: PodcastEpisode,
+        podcastId: String? = start.podcastId,
+        podcastTitle: String? = start.podcastTitle,
+    ) {
+        val list = episodes.ifEmpty { listOf(start) }
+        val index = list.indexOfFirst { it.videoId == start.videoId }.takeIf { it >= 0 } ?: return
+        viewModelScope.launch { startEpisodeQueue(list, index, podcastId, podcastTitle) }
+    }
+
+    fun playEpisodeFromShow(start: PodcastEpisode) {
+        val showId = start.podcastId
+        if (showId == null) {
+            playEpisodes(emptyList(), start)
+            return
+        }
+        viewModelScope.launch {
+            val show = runCatching { (podcastRepository.getPodcast(showId).first() as? Resource.Success)?.data }.getOrNull()
+            val episodes = show?.episodes.orEmpty()
+            val index = episodes.indexOfFirst { it.videoId == start.videoId }
+            if (show != null && index >= 0) {
+                startEpisodeQueue(episodes, index, show.id, show.title)
+            } else {
+                startEpisodeQueue(listOf(start), 0, showId, start.podcastTitle)
+            }
+        }
+    }
+
+    private suspend fun startEpisodeQueue(
+        list: List<PodcastEpisode>,
+        index: Int,
+        podcastId: String?,
+        podcastTitle: String?,
+    ) {
+        runCatching { podcastRepository.ensureEpisodes(listOf(list[index])) }
+        val tracks = list.map { it.episodeToTrack() }
+        setQueueData(
+            QueueData.Data(
+                listTracks = ArrayList(tracks),
+                firstPlayedTrack = tracks[index],
+                playlistId = podcastId,
+                playlistName = podcastTitle,
+                playlistType = PlaylistType.PODCAST,
+                continuation = null,
+            ),
+        )
+        loadMediaItem(tracks[index], PLAYLIST_CLICK, index)
+        if (list.size > 1) runCatching { podcastRepository.ensureEpisodes(list) }
+    }
+
+    fun ensureEpisode(episode: PodcastEpisode) {
+        viewModelScope.launch { podcastRepository.ensureEpisodes(listOf(episode)) }
+    }
+
+    fun setEpisodeSavedForLater(
+        episode: PodcastEpisode,
+        saved: Boolean,
+    ) {
+        viewModelScope.launch { podcastRepository.setSavedForLater(episode, saved) }
+    }
+
+    fun observeEpisode(videoId: String): Flow<EpisodeEntity?> = podcastRepository.observeEpisode(videoId)
 
     var isFirstLiked: Boolean = false
     var isFirstMiniplayer: Boolean = false
