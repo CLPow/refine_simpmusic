@@ -94,7 +94,7 @@ fun episodeFromContent(content: Content): PodcastEpisode =
     PodcastEpisode(
         videoId = content.videoId.orEmpty(),
         title = content.title,
-        podcastId = content.album?.id?.takeIf { it.startsWith("MPSP") },
+        podcastId = content.album?.id?.takeIf { it.startsWith(com.maxrave.domain.data.model.podcast.PODCAST_SHOW_BROWSE_PREFIX) },
         podcastTitle = content.album?.name,
         author = null,
         description = content.description,
@@ -105,7 +105,7 @@ fun episodeFromContent(content: Content): PodcastEpisode =
 
 fun episodeShareUrl(videoId: String): String = "https://music.youtube.com/watch?v=$videoId"
 
-fun podcastShareUrl(podcastId: String): String = "https://music.youtube.com/playlist?list=${podcastId.removePrefix("MPSP")}"
+fun podcastShareUrl(podcastId: String): String = "https://music.youtube.com/playlist?list=${podcastId.removePrefix(com.maxrave.domain.data.model.podcast.PODCAST_SHOW_BROWSE_PREFIX)}"
 
 @Composable
 fun episodeStatus(
