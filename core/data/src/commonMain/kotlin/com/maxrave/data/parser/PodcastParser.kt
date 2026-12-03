@@ -1,5 +1,6 @@
 package com.maxrave.data.parser
 
+import com.maxrave.domain.data.model.podcast.PODCAST_SHOW_BROWSE_PREFIX
 import com.maxrave.domain.data.model.podcast.PodcastEpisode
 import com.maxrave.domain.data.model.podcast.PodcastEpisodesPage
 import com.maxrave.domain.data.model.podcast.PodcastShow
@@ -143,7 +144,7 @@ internal fun parseEpisodePage(
             ?: return null
     val title = header.title?.runs.textOrNull() ?: return null
     val showRun =
-        header.straplineTextOne?.runs?.firstOrNull { it.navigationEndpoint?.browseEndpoint?.browseId?.startsWith("MPSP") == true }
+        header.straplineTextOne?.runs?.firstOrNull { it.navigationEndpoint?.browseEndpoint?.browseId?.startsWith(PODCAST_SHOW_BROWSE_PREFIX) == true }
             ?: header.straplineTextOne?.runs?.firstOrNull()
     val description =
         twoColumn.secondaryContents
@@ -176,7 +177,7 @@ internal fun parseEpisodeSearch(result: SearchResult): List<PodcastEpisode> =
     result.items.filterIsInstance<SongItem>().map { item ->
         val show =
             item.album?.let { Artist(id = it.id, name = it.name) }
-                ?: item.artists.firstOrNull { it.id?.startsWith("MPSP") == true }?.let { Artist(id = it.id, name = it.name) }
+                ?: item.artists.firstOrNull { it.id?.startsWith(PODCAST_SHOW_BROWSE_PREFIX) == true }?.let { Artist(id = it.id, name = it.name) }
         val date = item.artists.firstOrNull { it.id == null && it.name != show?.name }?.name
         PodcastEpisode(
             videoId = item.id,

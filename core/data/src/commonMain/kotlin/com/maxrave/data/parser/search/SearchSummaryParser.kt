@@ -2,6 +2,7 @@ package com.maxrave.data.parser.search
 
 import com.maxrave.kotlinytmusicscraper.models.WatchEndpoint
 import com.maxrave.domain.data.model.home.Content
+import com.maxrave.domain.data.model.podcast.PODCAST_SHOW_BROWSE_PREFIX
 import com.maxrave.domain.data.model.searchResult.SearchChip
 import com.maxrave.domain.data.model.searchResult.SearchRow
 import com.maxrave.domain.data.model.searchResult.SearchRowKind
@@ -12,6 +13,7 @@ import com.maxrave.domain.data.model.searchResult.songs.Album
 import com.maxrave.domain.data.model.searchResult.songs.Artist
 import com.maxrave.domain.data.model.searchResult.songs.Thumbnail
 import com.maxrave.domain.data.model.streams.YouTubeWatchEndpoint
+import com.maxrave.domain.mediaservice.PodcastPlayback
 import com.maxrave.domain.utils.MusicVideoType
 import com.maxrave.kotlinytmusicscraper.models.BrowseEndpoint.BrowseEndpointContextSupportedConfigs.BrowseEndpointContextMusicConfig.Companion.MUSIC_PAGE_TYPE_ALBUM
 import com.maxrave.kotlinytmusicscraper.models.BrowseEndpoint.BrowseEndpointContextSupportedConfigs.BrowseEndpointContextMusicConfig.Companion.MUSIC_PAGE_TYPE_ARTIST
@@ -109,8 +111,6 @@ internal fun parseSearchSummary(response: SearchResponse): SearchSummary {
     )
 }
 
-private const val EPISODE_TYPE = "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
-
 private fun WatchEndpoint.musicVideoType(): String? = watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType
 
 private fun MusicResponsiveListItemRenderer.toSearchRow(): SearchRow? {
@@ -149,8 +149,8 @@ private fun rowFrom(
     val browseId = endpoint?.browseEndpoint?.browseId
     val kind =
         when {
-            videoType == EPISODE_TYPE && !videoId.isNullOrEmpty() -> SearchRowKind.EPISODE
-            pageType == MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE || browseId?.startsWith("MPSP") == true -> SearchRowKind.PODCAST
+            videoType == PodcastPlayback.EPISODE_VIDEO_TYPE && !videoId.isNullOrEmpty() -> SearchRowKind.EPISODE
+            pageType == MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE || browseId?.startsWith(PODCAST_SHOW_BROWSE_PREFIX) == true -> SearchRowKind.PODCAST
             pageType == MUSIC_PAGE_TYPE_ARTIST -> SearchRowKind.ARTIST
             pageType == MUSIC_PAGE_TYPE_ALBUM -> SearchRowKind.ALBUM
             pageType == MUSIC_PAGE_TYPE_PLAYLIST -> SearchRowKind.PLAYLIST
@@ -184,7 +184,7 @@ private fun rowFrom(
             .firstOrNull { run ->
                 val endpoint = run.navigationEndpoint?.browseEndpoint
                 endpoint?.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig?.pageType == albumPageType ||
-                    (kind == SearchRowKind.EPISODE && endpoint?.browseId?.startsWith("MPSP") == true)
+                    (kind == SearchRowKind.EPISODE && endpoint?.browseId?.startsWith(PODCAST_SHOW_BROWSE_PREFIX) == true)
             }?.let { run -> run.navigationEndpoint?.browseEndpoint?.browseId?.let { Album(id = it, name = run.text) } }
     val duration =
         secondLine

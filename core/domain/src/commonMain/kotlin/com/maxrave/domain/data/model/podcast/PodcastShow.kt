@@ -6,6 +6,12 @@ import com.maxrave.domain.data.model.searchResult.songs.Artist
 import com.maxrave.domain.data.model.searchResult.songs.Thumbnail
 import com.maxrave.domain.mediaservice.PodcastPlayback
 
+const val PODCAST_SHOW_BROWSE_PREFIX = "MPSP"
+
+const val PODCAST_RESULT_TYPE = "Podcast"
+
+const val LIKE_STATUS_INDIFFERENT = "INDIFFERENT"
+
 data class PodcastEpisode(
     val videoId: String,
     val title: String,
@@ -66,14 +72,14 @@ fun PodcastEpisode.toTrack(): Track =
         durationSeconds = durationString?.parseEpisodeDurationSeconds(),
         isAvailable = true,
         isExplicit = false,
-        likeStatus = "INDIFFERENT",
+        likeStatus = LIKE_STATUS_INDIFFERENT,
         thumbnails = thumbnails,
         title = title,
         videoId = videoId,
         videoType = PodcastPlayback.EPISODE_VIDEO_TYPE,
-        category = "Podcast",
+        category = PODCAST_RESULT_TYPE,
         feedbackTokens = null,
-        resultType = "Podcast",
+        resultType = PODCAST_RESULT_TYPE,
         year = createdDay,
     )
 

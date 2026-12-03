@@ -1014,7 +1014,7 @@ fun openContent(
                 emptyList(),
                 com.maxrave.simpmusic.ui.component.podcast.episodeFromContent(content),
             )
-        !browseId.isNullOrEmpty() && browseId.startsWith("MPSP") ->
+        !browseId.isNullOrEmpty() && browseId.startsWith(com.maxrave.domain.data.model.podcast.PODCAST_SHOW_BROWSE_PREFIX) ->
             navController.navigate(com.maxrave.simpmusic.ui.navigation.destination.list.PodcastDestination(podcastId = browseId))
         !browseId.isNullOrEmpty() && browseId.startsWith("MPED") ->
             navController.navigate(com.maxrave.simpmusic.ui.navigation.destination.list.EpisodeDestination(videoId = browseId.removePrefix("MPED")))

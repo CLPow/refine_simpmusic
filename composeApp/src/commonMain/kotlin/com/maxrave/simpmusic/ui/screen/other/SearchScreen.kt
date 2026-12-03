@@ -348,7 +348,7 @@ fun SearchScreen(
                 onAlbum = { navController.navigate(AlbumDestination(browseId = it.browseId)) },
                 onArtist = { navController.navigate(ArtistDestination(channelId = it.browseId)) },
                 onPlaylist = {
-                    if (it.browseId.startsWith("MPSP")) {
+                    if (it.browseId.startsWith(com.maxrave.domain.data.model.podcast.PODCAST_SHOW_BROWSE_PREFIX)) {
                         navController.navigate(PodcastDestination(podcastId = it.browseId))
                     } else {
                         navController.navigate(PlaylistDestination(playlistId = it.browseId))
