@@ -8,8 +8,9 @@ sealed interface PlayerErrorAction {
 
     data class Pause(
         val toast: ToastType,
-        val network: Boolean = false,
-    ) : PlayerErrorAction
+    ) : PlayerErrorAction {
+        val network: Boolean get() = (toast as? ToastType.PlayerError)?.network == true
+    }
 }
 
 const val MAX_UNAVAILABLE_SKIPS = 3
@@ -32,7 +33,7 @@ fun playerErrorAction(
             if (hasNext && skips < MAX_UNAVAILABLE_SKIPS) PlayerErrorAction.Skip else PlayerErrorAction.Pause(ToastType.PremiumOnly)
         error.errorCode == PlayerConstants.ERROR_CODE_TIMEOUT ||
             error.errorCode in NETWORK_ERROR_CODES ||
-            !online -> PlayerErrorAction.Pause(ToastType.PlayerError(error.errorCodeName, network = true), network = true)
+            !online -> PlayerErrorAction.Pause(ToastType.PlayerError(error.errorCodeName, network = true))
         hasNext && skips < MAX_UNAVAILABLE_SKIPS -> PlayerErrorAction.Skip
         else -> PlayerErrorAction.Pause(ToastType.PlayerError(error.errorCodeName))
     }
