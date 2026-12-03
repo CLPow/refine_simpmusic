@@ -4,6 +4,7 @@ import com.maxrave.domain.data.entities.NewFormatEntity
 import com.maxrave.domain.data.model.browse.album.Track
 import com.maxrave.domain.data.model.mediaService.SponsorSkipSegments
 import com.maxrave.domain.manager.DataStoreManager
+import com.maxrave.domain.mediaservice.PlayedSegment
 import com.maxrave.domain.utils.Resource
 import kotlinx.coroutines.flow.Flow
 
@@ -30,6 +31,28 @@ data class PlaybackTracking(
     val atrUrl: String,
     val watchtimeUrl: String,
     val cpn: String,
+    val delayplayUrl: String? = null,
+    val delayplayAfterSeconds: Int = 0,
+    val scheduledFlushSeconds: List<Int> = listOf(10, 20, 30),
+    val defaultFlushIntervalSeconds: Int = 40,
+)
+
+data class VideostatsPing(
+    val cpn: String,
+    val videoId: String,
+    val playlistId: String?,
+    val mediaTimeMs: Long,
+    val wallTimeMs: Long,
+    val lengthSeconds: Long? = null,
+    val playing: Boolean? = null,
+    val segments: List<PlayedSegment> = emptyList(),
+    val final: Boolean = false,
+    val volume: Int? = null,
+    val muted: Boolean? = null,
+    val autoplay: Boolean = false,
+    val repeatMode: Int? = null,
+    val nextFlushWallMs: Long? = null,
+    val delaySeconds: Int? = null,
 )
 
 interface StreamRepository {
@@ -66,26 +89,25 @@ interface StreamRepository {
         wantedItag: Int,
     ): Boolean
 
-    fun initPlayback(
-        playback: String,
-        atr: String,
-        watchTime: String,
-        cpn: String,
-        playlistId: String?,
-    ): Flow<Pair<Int, Float>>
+    suspend fun sendPlaybackPing(
+        tracking: PlaybackTracking,
+        ping: VideostatsPing,
+    ): Int
 
-    fun updateWatchTimeFull(
-        watchTime: String,
-        cpn: String,
-        playlistId: String?,
-    ): Flow<Int>
+    suspend fun sendDelayplayPing(
+        tracking: PlaybackTracking,
+        ping: VideostatsPing,
+    ): Int
 
-    fun updateWatchTime(
-        playbackTrackingVideostatsWatchtimeUrl: String,
-        watchTimeList: ArrayList<Float>,
-        cpn: String,
+    suspend fun sendWatchtimePing(
+        tracking: PlaybackTracking,
+        ping: VideostatsPing,
+    ): Int
+
+    suspend fun sendAtrPing(
+        tracking: PlaybackTracking,
         playlistId: String?,
-    ): Flow<Int>
+    ): Int
 
     fun getSkipSegments(videoId: String): Flow<Resource<List<SponsorSkipSegments>>>
 

@@ -26,6 +26,7 @@ import com.maxrave.kotlinytmusicscraper.models.body.SearchBody
 import com.maxrave.kotlinytmusicscraper.models.response.DownloadProgress
 import com.maxrave.kotlinytmusicscraper.utils.parseCookieString
 import com.maxrave.kotlinytmusicscraper.utils.sha1
+import com.maxrave.kotlinytmusicscraper.utils.videostatsQuery
 import com.maxrave.ktorext.encoding.brotli
 import com.maxrave.ktorext.getEngine
 import com.maxrave.ktorext.resetApiConnections
@@ -635,26 +636,17 @@ class Ytmusic {
         }
 
     @OptIn(ExperimentalTime::class)
-    suspend fun initPlayback(
+    suspend fun videostats(
         url: String,
-        cpn: String,
-        customParams: Map<String, String>? = null,
-        playlistId: String?,
+        params: List<Pair<String, String>>,
     ) = httpClient.get(url) {
         ytClient(WEB_REMIX, true)
         headers {
             append("X-Goog-Event-Time", now().toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds().toString())
             append("X-Goog-Request-Time", now().toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds().toString())
         }
-        parameter("ver", "2")
-        parameter("c", "WEB_REMIX")
-        parameter("cpn", cpn)
-        customParams?.forEach { (key, value) ->
+        videostatsQuery(url, params).forEach { (key, value) ->
             parameter(key, value)
-        }
-        if (playlistId != null) {
-            parameter("list", playlistId)
-            parameter("referrer", "https://music.youtube.com/playlist?list=$playlistId")
         }
     }
 

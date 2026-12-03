@@ -19,6 +19,8 @@ import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.repository.PlaybackPingStatus
 import com.maxrave.domain.repository.PlaybackTracking
 import com.maxrave.domain.repository.StreamRepository
+import com.maxrave.domain.repository.VideostatsPing
+import com.maxrave.data.mediaservice.toQuery
 import com.maxrave.domain.utils.Resource
 import com.maxrave.kotlinytmusicscraper.YouTube
 import com.maxrave.kotlinytmusicscraper.models.MediaType
@@ -50,6 +52,8 @@ private fun Int.tierRank(): Int =
 private val EXPIRE_PARAM = Regex("[?&]expire=(\\d+)")
 
 private const val UNKNOWN_EXPIRY_SECONDS = 60 * 60L
+
+private const val MAX_TRACKING_EXTRAS = 64
 
 @OptIn(ExperimentalTime::class)
 internal fun secondsUntilExpiry(
@@ -107,8 +111,9 @@ internal class StreamRepositoryImpl(
                 val playback = stored.playbackTrackingVideostatsPlaybackUrl
                 val atr = stored.playbackTrackingAtrUrl
                 val watchtime = stored.playbackTrackingVideostatsWatchtimeUrl
-                if (playback != null && atr != null && watchtime != null) {
-                    return@withContext PlaybackTracking(playback, atr, watchtime, newCpn())
+                val extras = trackingExtras[videoId]
+                if (playback != null && atr != null && watchtime != null && extras != null) {
+                    return@withContext extras.toTracking(playback, atr, watchtime, newCpn())
                 }
             }
             val triple = youTube.player(videoId).getOrNull() ?: return@withContext null
@@ -119,6 +124,7 @@ internal class StreamRepositoryImpl(
             val atr = tracking?.atrUrl?.baseUrl?.toMusicHost()
             val watchtime = tracking?.videostatsWatchtimeUrl?.baseUrl?.toMusicHost()
             if (playback == null || atr == null || watchtime == null) return@withContext null
+            val extras = rememberExtras(videoId, tracking ?: return@withContext null)
             stored?.let {
                 val urlExpired = it.expiredTime.isBefore(now())
                 localDataSource.updateNewFormat(
@@ -133,8 +139,49 @@ internal class StreamRepositoryImpl(
                     ),
                 )
             }
-            PlaybackTracking(playback, atr, watchtime, cpn)
+            extras.toTracking(playback, atr, watchtime, cpn)
         }
+
+    private data class TrackingExtras(
+        val delayplayUrl: String?,
+        val delayplayAfterSeconds: Int,
+        val scheduledFlushSeconds: List<Int>,
+        val defaultFlushIntervalSeconds: Int,
+    ) {
+        fun toTracking(
+            playback: String,
+            atr: String,
+            watchtime: String,
+            cpn: String,
+        ) = PlaybackTracking(
+            playbackUrl = playback,
+            atrUrl = atr,
+            watchtimeUrl = watchtime,
+            cpn = cpn,
+            delayplayUrl = delayplayUrl,
+            delayplayAfterSeconds = delayplayAfterSeconds,
+            scheduledFlushSeconds = scheduledFlushSeconds,
+            defaultFlushIntervalSeconds = defaultFlushIntervalSeconds,
+        )
+    }
+
+    @Volatile
+    private var trackingExtras: Map<String, TrackingExtras> = emptyMap()
+
+    private fun rememberExtras(
+        videoId: String,
+        tracking: PlayerResponse.PlaybackTracking,
+    ): TrackingExtras {
+        val extras =
+            TrackingExtras(
+                delayplayUrl = tracking.videostatsDelayplayUrl?.baseUrl?.toMusicHost(),
+                delayplayAfterSeconds = tracking.videostatsDelayplayUrl?.elapsedMediaTimeSeconds ?: 0,
+                scheduledFlushSeconds = tracking.scheduledFlushSeconds,
+                defaultFlushIntervalSeconds = tracking.defaultFlushIntervalSeconds,
+            )
+        trackingExtras = (trackingExtras - videoId + (videoId to extras)).entries.toList().takeLast(MAX_TRACKING_EXTRAS).associate { it.key to it.value }
+        return extras
+    }
 
     private fun newCpn(): String {
         val alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
@@ -153,6 +200,7 @@ internal class StreamRepositoryImpl(
                     .player(videoId)
                     .onSuccess { triple ->
                         val response = triple.second
+                        response.playbackTracking?.let { rememberExtras(videoId, it) }
                         localDataSource.updateNewFormat(
                             oldFormat.copy(
                                 expiredTime = now().plusSeconds(secondsUntilExpiry(null, response.streamingData?.expiresInSeconds?.toLong())),
@@ -299,6 +347,7 @@ internal class StreamRepositoryImpl(
                     Logger.w("Stream", "format: $format")
                     Logger.d("Stream", "expireInSeconds ${response.streamingData?.expiresInSeconds}")
                     Logger.w("Stream", "expired at ${now().plusSeconds(response.streamingData?.expiresInSeconds?.toLong() ?: 0L)}")
+                    response.playbackTracking?.let { rememberExtras(videoId, it) }
                     insertNewFormat(
                         NewFormatEntity(
                             videoId = if (VIDEO_QUALITY.itags.contains(format?.itag)) "${MERGING_DATA_TYPE.VIDEO}$videoId" else videoId,
@@ -381,58 +430,71 @@ internal class StreamRepositoryImpl(
                 }
         }.flowOn(Dispatchers.IO)
 
-    override fun initPlayback(
-        playback: String,
-        atr: String,
-        watchTime: String,
-        cpn: String,
-        playlistId: String?,
-    ): Flow<Pair<Int, Float>> =
-        flow {
-            if (youTube.cookie.isNullOrEmpty()) {
-                recordPing("initPlayback", PlaybackPingStatus.CODE_NOT_SIGNED_IN)
-                emit(Pair(PlaybackPingStatus.CODE_NOT_SIGNED_IN, 0f))
-                return@flow
-            }
-            if (youTube.signInExpired.value) {
-                recordPing("initPlayback", PlaybackPingStatus.CODE_SIGN_IN_EXPIRED)
-                emit(Pair(PlaybackPingStatus.CODE_SIGN_IN_EXPIRED, 0f))
-                return@flow
-            }
+    private fun accountBlock(): Int? =
+        when {
+            youTube.cookie.isNullOrEmpty() -> PlaybackPingStatus.CODE_NOT_SIGNED_IN
+            youTube.signInExpired.value -> PlaybackPingStatus.CODE_SIGN_IN_EXPIRED
+            else -> null
+        }
+
+    private suspend fun videostats(
+        name: String,
+        url: String,
+        ping: VideostatsPing,
+    ): Int =
+        withContext(Dispatchers.IO) {
             youTube
-                .initPlayback(playback, atr, watchTime, cpn, playlistId)
-                .onSuccess { response ->
-                    recordPing("initPlayback", response.first)
-                    emit(response)
-                }.onFailure {
-                    Logger.e("InitPlayback", "Error: ${it.message}")
-                    recordPing("initPlayback", 0)
-                    emit(Pair(0, 0f))
-                }
-        }.flowOn(Dispatchers.IO)
+                .videostatsPing(url, ping.toQuery())
+                .onFailure { Logger.e("PlaybackPing", "$name failed: ${it.message}") }
+                .getOrDefault(0)
+        }
 
-    override fun updateWatchTimeFull(
-        watchTime: String,
-        cpn: String,
-        playlistId: String?,
-    ): Flow<Int> =
-        flow {
-            val code = youTube.updateWatchTimeFull(watchTime, cpn, playlistId).getOrDefault(0)
-            recordPing("watchtimeFull", code)
-            emit(code)
-        }.flowOn(Dispatchers.IO)
+    override suspend fun sendPlaybackPing(
+        tracking: PlaybackTracking,
+        ping: VideostatsPing,
+    ): Int {
+        accountBlock()?.let {
+            recordPing("playback", it)
+            return it
+        }
+        val code = videostats("playback", tracking.playbackUrl, ping)
+        if (tracking.delayplayUrl == null || code !in 200..299) recordPing("playback", code)
+        return code
+    }
 
-    override fun updateWatchTime(
-        playbackTrackingVideostatsWatchtimeUrl: String,
-        watchTimeList: ArrayList<Float>,
-        cpn: String,
+    override suspend fun sendDelayplayPing(
+        tracking: PlaybackTracking,
+        ping: VideostatsPing,
+    ): Int {
+        val url = tracking.delayplayUrl ?: return 0
+        accountBlock()?.let {
+            recordPing("delayplay", it)
+            return it
+        }
+        val code = videostats("delayplay", url, ping)
+        recordPing("delayplay", code)
+        return code
+    }
+
+    override suspend fun sendWatchtimePing(
+        tracking: PlaybackTracking,
+        ping: VideostatsPing,
+    ): Int {
+        accountBlock()?.let { return it }
+        val code = videostats("watchtime", tracking.watchtimeUrl, ping)
+        if (code !in 200..299) Logger.w("PlaybackPing", "watchtime rejected with $code")
+        return code
+    }
+
+    override suspend fun sendAtrPing(
+        tracking: PlaybackTracking,
         playlistId: String?,
-    ): Flow<Int> =
-        flow {
-            val code = youTube.updateWatchTime(playbackTrackingVideostatsWatchtimeUrl, watchTimeList, cpn, playlistId).getOrDefault(0)
-            recordPing("watchtime", code)
-            emit(code)
-        }.flowOn(Dispatchers.IO)
+    ): Int {
+        accountBlock()?.let { return it }
+        return withContext(Dispatchers.IO) {
+            youTube.atrPing(tracking.atrUrl, tracking.cpn, playlistId).getOrDefault(0)
+        }
+    }
 
     override fun getSkipSegments(videoId: String): Flow<Resource<List<SponsorSkipSegments>>> =
         flow {

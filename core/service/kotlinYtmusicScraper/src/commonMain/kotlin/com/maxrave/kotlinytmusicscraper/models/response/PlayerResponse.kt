@@ -92,11 +92,31 @@ data class PlayerResponse(
         val videostatsWatchtimeUrl: VideostatsWatchtimeUrl?,
         @SerialName("atrUrl")
         val atrUrl: AtrUrl?,
+        @SerialName("videostatsDelayplayUrl")
+        val videostatsDelayplayUrl: VideostatsDelayplayUrl? = null,
+        @SerialName("videostatsScheduledFlushWalltimeSeconds")
+        val videostatsScheduledFlushWalltimeSeconds: List<Int>? = null,
+        @SerialName("videostatsDefaultFlushIntervalSeconds")
+        val videostatsDefaultFlushIntervalSeconds: Int? = null,
     ) {
+        val scheduledFlushSeconds: List<Int>
+            get() = videostatsScheduledFlushWalltimeSeconds?.filter { it > 0 }?.takeIf { it.isNotEmpty() } ?: DEFAULT_SCHEDULED_FLUSH_SECONDS
+
+        val defaultFlushIntervalSeconds: Int
+            get() = videostatsDefaultFlushIntervalSeconds?.takeIf { it > 0 } ?: DEFAULT_FLUSH_INTERVAL_SECONDS
+
         @Serializable
         data class VideostatsPlaybackUrl(
             @SerialName("baseUrl")
             val baseUrl: String?,
+        )
+
+        @Serializable
+        data class VideostatsDelayplayUrl(
+            @SerialName("baseUrl")
+            val baseUrl: String?,
+            @SerialName("elapsedMediaTimeSeconds")
+            val elapsedMediaTimeSeconds: Int? = null,
         )
 
         @Serializable
@@ -110,5 +130,10 @@ data class PlayerResponse(
             @SerialName("baseUrl")
             val baseUrl: String?,
         )
+
+        companion object {
+            val DEFAULT_SCHEDULED_FLUSH_SECONDS = listOf(10, 20, 30)
+            const val DEFAULT_FLUSH_INTERVAL_SECONDS = 40
+        }
     }
 }
