@@ -92,7 +92,7 @@ internal class SimpleMediaSessionCallback(
     private val artistRepository: ArtistRepository,
     private val streamRepository: StreamRepository,
     private val albumRepository: AlbumRepository,
-    dataStoreManager: DataStoreManager,
+    private val dataStoreManager: DataStoreManager,
     private val carConnection: CarConnection,
 ) : MediaLibrarySession.Callback {
     private val externalStartAllowed =
@@ -284,8 +284,29 @@ internal class SimpleMediaSessionCallback(
         session: MediaLibrarySession,
         browser: MediaSession.ControllerInfo,
         params: MediaLibraryService.LibraryParams?,
-    ): ListenableFuture<LibraryResult<MediaItem>> =
-        Futures.immediateFuture(
+    ): ListenableFuture<LibraryResult<MediaItem>> {
+        if (params?.isRecent == true) {
+            return Futures.immediateFuture(
+                LibraryResult.ofItem(
+                    MediaItem
+                        .Builder()
+                        .setMediaId(RECENT_ROOT)
+                        .setMediaMetadata(
+                            MediaMetadata
+                                .Builder()
+                                .setIsPlayable(false)
+                                .setIsBrowsable(true)
+                                .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                                .build(),
+                        ).build(),
+                    MediaLibraryService.LibraryParams
+                        .Builder()
+                        .setRecent(true)
+                        .build(),
+                ),
+            )
+        }
+        return Futures.immediateFuture(
             LibraryResult.ofItem(
                 MediaItem
                     .Builder()
@@ -311,6 +332,7 @@ internal class SimpleMediaSessionCallback(
                     ).build(),
             ),
         )
+    }
 
     override fun onSearch(
         session: MediaLibrarySession,
@@ -414,6 +436,17 @@ internal class SimpleMediaSessionCallback(
                     .build()
             val children: List<MediaItem> =
                 when (parentId) {
+                    RECENT_ROOT -> {
+                        if (!externalStartAllowed.value) {
+                            emptyList()
+                        } else {
+                            val lastId = dataStoreManager.recentMediaId.first()
+                            listOfNotNull(
+                                lastId.takeIf { it.isNotBlank() }?.let { songRepository.getSongById(it).first() }?.toMediaItem(RESUME),
+                            )
+                        }
+                    }
+
                     ROOT -> {
                         listOf(
                             browsableMediaItem(
@@ -937,6 +970,11 @@ internal class SimpleMediaSessionCallback(
                     stagedQueue(mediaSession, defaultResult)
                 }
 
+                RESUME -> {
+                    if (!mediaPlayerHandler.restoreQueueAndPlay()) return@future defaultResult
+                    stagedQueue(mediaSession, defaultResult)
+                }
+
                 RECENT -> {
                     val songId = path.getOrNull(1) ?: return@future defaultResult
                     val recent = recentTracks
@@ -1370,6 +1408,10 @@ internal class SimpleMediaSessionCallback(
         private const val HOME_ITEMS_PER_SHELF = 10
 
         const val RECENT = "__recent"
+
+        const val RECENT_ROOT = "__recent_root"
+
+        const val RESUME = "__resume"
 
         private const val RECENT_LIMIT = 50
 
