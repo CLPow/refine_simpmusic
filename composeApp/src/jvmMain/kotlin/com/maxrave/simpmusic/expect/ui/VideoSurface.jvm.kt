@@ -18,30 +18,26 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import com.maxrave.domain.mediaservice.player.MediaPlayerInterface
-import com.simpmusic.media_jvm.mpv.MpvPlayerAdapter
-import com.simpmusic.media_jvm.mpv.MpvVideoFrameSource
+import com.maxrave.domain.mediaservice.player.VideoFrameSource
+import com.maxrave.domain.mediaservice.player.VideoFrames
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 
 @Composable
 actual fun VideoSurface(modifier: Modifier) {
-    val adapter = koinInject<MediaPlayerInterface>() as? MpvPlayerAdapter
-    val source = adapter?.currentVideoFrames?.collectAsState()?.value
+    val source by koinInject<VideoFrameSource>().currentVideoFrames.collectAsState()
     Box(
         modifier = modifier.background(Color.Black),
         contentAlignment = Alignment.Center,
     ) {
-        if (source != null) {
-            VideoFrames(source = source, modifier = Modifier.fillMaxSize())
-        }
+        source?.let { VideoFrameImage(source = it, modifier = Modifier.fillMaxSize()) }
     }
 }
 
 @Composable
-private fun VideoFrames(
-    source: MpvVideoFrameSource,
+private fun VideoFrameImage(
+    source: VideoFrames,
     modifier: Modifier,
 ) {
     var frame by remember(source) { mutableStateOf<ImageBitmap?>(null) }

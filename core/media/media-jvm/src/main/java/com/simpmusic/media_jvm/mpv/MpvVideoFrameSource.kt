@@ -1,5 +1,6 @@
 package com.simpmusic.media_jvm.mpv
 
+import com.maxrave.domain.mediaservice.player.VideoFrames
 import com.maxrave.logger.Logger
 import com.sun.jna.Memory
 import com.sun.jna.Pointer
@@ -18,7 +19,7 @@ private const val FALLBACK_WIDTH = 320
 
 private const val FALLBACK_HEIGHT = 180
 
-class MpvVideoFrameSource {
+class MpvVideoFrameSource : VideoFrames {
     private val swFormat = "bgr0"
 
     private val bytesPerPixel = 4
@@ -43,7 +44,7 @@ class MpvVideoFrameSource {
 
     private val _frames = MutableStateFlow<BufferedImage?>(null)
 
-    val frames: StateFlow<BufferedImage?> = _frames.asStateFlow()
+    override val frames: StateFlow<BufferedImage?> = _frames.asStateFlow()
 
     private val frameSignal = Semaphore(0)
 
@@ -80,7 +81,7 @@ class MpvVideoFrameSource {
         val renderParams: Memory,
     )
 
-    fun setTargetSize(
+    override fun setTargetSize(
         width: Int,
         height: Int,
     ) {

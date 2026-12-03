@@ -11,6 +11,7 @@ import com.maxrave.domain.mediaservice.Rendition
 import com.maxrave.domain.mediaservice.RenditionController
 import com.maxrave.domain.mediaservice.handler.PREMIUM_ONLY_ERROR_CODE_NAME
 import com.maxrave.domain.mediaservice.player.MediaPlayerInterface
+import com.maxrave.domain.mediaservice.player.VideoFrameSource
 import com.maxrave.domain.mediaservice.player.MediaPlayerListener
 import com.maxrave.domain.mediaservice.player.appendToShuffleOrder
 import com.maxrave.domain.mediaservice.player.loudnessGain
@@ -52,7 +53,8 @@ class MpvPlayerAdapter(
     private val dataStoreManager: DataStoreManager,
     private val streamRepository: StreamRepository,
     private val renditions: RenditionController,
-) : MediaPlayerInterface {
+) : MediaPlayerInterface,
+    VideoFrameSource {
     private enum class InternalState {
         IDLE,
         PREPARING,
@@ -76,7 +78,7 @@ class MpvPlayerAdapter(
 
     private val _currentVideoFrames = MutableStateFlow<MpvVideoFrameSource?>(null)
 
-    val currentVideoFrames: StateFlow<MpvVideoFrameSource?> = _currentVideoFrames.asStateFlow()
+    override val currentVideoFrames: StateFlow<MpvVideoFrameSource?> = _currentVideoFrames.asStateFlow()
 
     @Volatile
     private var currentRendition: Rendition? = null
