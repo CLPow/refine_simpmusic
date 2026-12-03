@@ -54,6 +54,8 @@ data class RemotePlayback(
     val volume: Float,
     val nextAvailable: Boolean,
     val previousAvailable: Boolean,
+    val videoMode: Boolean = false,
+    val videoAvailable: Boolean = false,
 ) {
     fun currentPositionMs(): Long {
         val position = if (isPlaying && !loading) positionMs + positionAt.elapsedNow().inWholeMilliseconds else positionMs
@@ -90,6 +92,10 @@ sealed interface RemoteCommand {
 
     data class PlayIndex(
         val index: Int,
+    ) : RemoteCommand
+
+    data class SetVideoMode(
+        val enabled: Boolean,
     ) : RemoteCommand
 
     data class RemoveAt(

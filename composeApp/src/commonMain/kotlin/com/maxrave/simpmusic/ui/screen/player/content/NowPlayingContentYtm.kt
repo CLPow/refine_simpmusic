@@ -7,6 +7,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import com.maxrave.domain.mediaservice.RenditionController
 import com.maxrave.domain.repository.RefineControlRepository
+import com.maxrave.domain.repository.RemoteCommand
 import com.maxrave.domain.repository.ControlTarget
 import com.maxrave.simpmusic.expect.ui.VideoSurface
 import com.maxrave.simpmusic.expect.ui.FullscreenOrientation
@@ -355,6 +356,14 @@ private fun SongVideoSwitch(controller: RenditionController) {
     val videoMode by controller.videoMode.collectAsStateWithLifecycle()
     val current = renditions ?: return
     if (current.videoId == null) return
+    SongVideoSwitch(videoMode = videoMode, onSelect = controller::setVideoMode)
+}
+
+@Composable
+private fun SongVideoSwitch(
+    videoMode: Boolean,
+    onSelect: (Boolean) -> Unit,
+) {
     Row(
         Modifier
             .clip(RoundedCornerShape(50))
@@ -372,7 +381,7 @@ private fun SongVideoSwitch(controller: RenditionController) {
                     Modifier
                         .clip(RoundedCornerShape(50))
                         .background(if (selected) Color.White else Color.Transparent)
-                        .clickable(enabled = !selected) { controller.setVideoMode(video) }
+                        .clickable(enabled = !selected) { onSelect(video) }
                         .padding(horizontal = 18.dp, vertical = 6.dp),
             )
         }
@@ -436,7 +445,13 @@ private fun TopBar(
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             val control: RefineControlRepository = koinInject()
             val target by control.target.collectAsStateWithLifecycle()
-            if (target is ControlTarget.Remote) RefineControlPlayingOn() else SongVideoSwitch(koinInject())
+            val remote by control.remote.collectAsStateWithLifecycle()
+            val remoteVideo = remote?.takeIf { target is ControlTarget.Remote && it.connected && it.videoAvailable }
+            when {
+                target !is ControlTarget.Remote -> SongVideoSwitch(koinInject<RenditionController>())
+                remoteVideo != null -> SongVideoSwitch(remoteVideo.videoMode) { control.send(RemoteCommand.SetVideoMode(it)) }
+                else -> RefineControlPlayingOn()
+            }
         }
         RefineControlButton()
         PlatformCastButton(tint = Color.White)

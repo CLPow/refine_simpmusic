@@ -396,6 +396,8 @@ internal class RefineControlRepositoryImpl(
             volume = state.volume,
             nextAvailable = state.nextAvailable,
             previousAvailable = state.prevAvailable,
+            videoMode = state.videoMode,
+            videoAvailable = state.videoAvailable,
         )
     }
 
@@ -447,6 +449,8 @@ internal class RefineControlRepositoryImpl(
                 local.currentSongIndex.map { },
                 local.queueData.map { },
                 local.simpleMediaState.map { it is SimpleMediaState.Buffering }.distinctUntilChanged().map { },
+                renditions?.videoMode?.map { } ?: kotlinx.coroutines.flow.emptyFlow(),
+                renditions?.current?.map { } ?: kotlinx.coroutines.flow.emptyFlow(),
             ).collect { publishNow.trySend(Unit) }
         }
         var last: PlayerState? = null
@@ -509,6 +513,7 @@ internal class RefineControlRepositoryImpl(
             prevAvailable = control.isPreviousAvailable,
             playEpoch = epochFor(control.isPlaying),
             videoMode = renditions?.videoMode?.value == true,
+            videoAvailable = track != null && renditions?.current?.value?.videoId != null,
         )
     }
 
@@ -580,6 +585,11 @@ internal class RefineControlRepositoryImpl(
                 is Command.SetVolume -> {
                     val volume = command.volume.coerceIn(0f, 1f)
                     systemVolume?.set(volume) ?: local.onPlayerEvent(PlayerEvent.UpdateVolume(volume))
+                }
+
+                is Command.SetVideoMode -> {
+                    val controller = renditions ?: return@withContext "unsupported"
+                    controller.setVideoMode(command.enabled)
                 }
 
                 is Command.PlayIndex -> {
@@ -839,6 +849,7 @@ internal class RefineControlRepositoryImpl(
                 RemoteCommand.Pause -> _remote.value = mirrored.copy(isPlaying = false, positionMs = mirrored.currentPositionMs(), positionAt = now)
                 is RemoteCommand.SeekTo -> _remote.value = mirrored.copy(positionMs = command.positionMs, positionAt = now)
                 is RemoteCommand.SetVolume -> _remote.value = mirrored.copy(volume = command.volume)
+                is RemoteCommand.SetVideoMode -> _remote.value = mirrored.copy(videoMode = command.enabled)
                 else -> Unit
             }
         }
@@ -856,6 +867,7 @@ internal class RefineControlRepositoryImpl(
                 RemoteCommand.Dislike -> Command.Dislike
                 is RemoteCommand.SetVolume -> Command.SetVolume(command.volume)
                 is RemoteCommand.PlayIndex -> Command.PlayIndex(command.index)
+                is RemoteCommand.SetVideoMode -> Command.SetVideoMode(command.enabled)
                 is RemoteCommand.RemoveAt -> Command.RemoveAt(command.position)
                 is RemoteCommand.Move -> Command.Move(command.from, command.to)
                 is RemoteCommand.PlayNext -> Command.PlayNext(json.encodeToString(Track.serializer(), command.track))

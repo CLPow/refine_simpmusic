@@ -56,6 +56,7 @@ data class PlayerState(
     val prevAvailable: Boolean = false,
     val playEpoch: Long = 0,
     val videoMode: Boolean = false,
+    val videoAvailable: Boolean = false,
 )
 
 @Serializable
@@ -123,6 +124,12 @@ sealed class Command {
     @SerialName("volume")
     data class SetVolume(
         val volume: Float,
+    ) : Command()
+
+    @Serializable
+    @SerialName("video_mode")
+    data class SetVideoMode(
+        val enabled: Boolean,
     ) : Command()
 
     @Serializable

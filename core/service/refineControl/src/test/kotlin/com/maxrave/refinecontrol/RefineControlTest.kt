@@ -28,6 +28,8 @@ class RefineControlTest {
                 Wire.Queue(QueueState(rev = 3, tracksJson = "[{\"x\":1}]", playlistId = "PL1", autoplayStartIndex = 4)),
                 Wire.Cmd(7, Command.SeekTo(90_000)),
                 Wire.Cmd(8, Command.Play),
+                Wire.Cmd(11, Command.SetVideoMode(true)),
+                Wire.State(PlayerState(trackId = "abc", videoMode = true, videoAvailable = true)),
                 Wire.Cmd(9, Command.PlayQueue(QueueState(rev = 1), "{}", "SONG_CLICK", 2)),
                 Wire.Transfer(10, PlayerState(index = 1), QueueState(), play = true),
                 Wire.Ack(7, false, "nope"),
