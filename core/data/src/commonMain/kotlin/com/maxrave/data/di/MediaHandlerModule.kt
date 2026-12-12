@@ -22,6 +22,7 @@ val mediaHandlerModule =
                 podcastDao = get(),
                 dataStoreManager = get(),
                 scope = get<CoroutineScope>(named(Config.SERVICE_SCOPE)),
+                reloadOnForegroundChange = getProperty("rendition.reloadOnForeground", "true") == "true",
             )
         }
         single<MediaPlayerHandler>(named(Config.LOCAL_PLAYER), createdAtStart = true) {

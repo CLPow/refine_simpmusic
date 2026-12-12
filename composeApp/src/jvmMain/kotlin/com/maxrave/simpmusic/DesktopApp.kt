@@ -149,6 +149,7 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
     val isVmProbe = java.util.concurrent.CompletableFuture.supplyAsync { detectVirtualMachine() }
 
     startKoin {
+        properties(mapOf("rendition.reloadOnForeground" to "false"))
         loadAllModules()
         loadKoinModules(viewModelModule)
     }

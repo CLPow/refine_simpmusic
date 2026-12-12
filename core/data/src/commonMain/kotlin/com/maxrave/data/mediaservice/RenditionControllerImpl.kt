@@ -38,6 +38,7 @@ internal class RenditionControllerImpl(
     private val podcastDao: PodcastDao,
     private val dataStoreManager: DataStoreManager,
     private val scope: CoroutineScope,
+    private val reloadOnForegroundChange: Boolean = true,
 ) : RenditionController {
     private val _videoMode = MutableStateFlow(false)
     override val videoMode: StateFlow<Boolean> = _videoMode.asStateFlow()
@@ -105,7 +106,12 @@ internal class RenditionControllerImpl(
         if (_videoMode.value) resolve(track)
     }
 
-    override fun renditionFor(mediaId: String): Rendition {
+    override fun renditionFor(mediaId: String): Rendition = renditionFor(mediaId, videoActive)
+
+    private fun renditionFor(
+        mediaId: String,
+        videoActive: Boolean,
+    ): Rendition {
         val video = videoIdOf(mediaId)
         return if (videoActive && video != null) {
             Rendition(audioId = video, videoId = video)
@@ -258,7 +264,11 @@ internal class RenditionControllerImpl(
                 resolving = id in resolving.value,
                 playingVideo = builtNow?.isVideo == true,
             )
-        val wanted = renditionFor(id)
+        val wanted =
+            renditionFor(
+                id,
+                if (reloadOnForegroundChange) videoActive else _videoMode.value && !carConnected.value,
+            )
         while (true) {
             val snapshot = built.value
             val was = snapshot[id] ?: break
