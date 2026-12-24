@@ -1,5 +1,6 @@
 package com.maxrave.kotlinytmusicscraper
 
+import com.maxrave.common.PlayTiming
 import com.maxrave.kotlinytmusicscraper.models.Tabs
 import com.eygraber.uri.toKmpUri
 import com.maxrave.domain.mediaservice.CounterpartHints
@@ -1105,7 +1106,7 @@ class YouTube {
             var decodedSigResponse: PlayerResponse? = null
             val extraction =
                 ioScope.async {
-                    ytMusic.getNewPipePlayer(videoId)
+                    ytMusic.getNewPipePlayer(videoId).also { PlayTiming.shared.mark(videoId, PlayTiming.Step.LINK_CHECKED) }
                 }
             val tempRes =
                 runCatching {
@@ -1196,6 +1197,7 @@ class YouTube {
                     throw it
                 }
 
+            PlayTiming.shared.mark(videoId, PlayTiming.Step.PLAYER_REPLY)
             val response =
                 try {
                     newPipePlayer(videoId, tempRes, { extraction.await() }, preferredAudioLanguage)

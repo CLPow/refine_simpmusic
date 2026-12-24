@@ -1,5 +1,9 @@
 package com.maxrave.data.repository
 
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.delay
 import com.maxrave.common.ITAG
 import com.maxrave.common.MERGING_DATA_TYPE
 import com.maxrave.common.QUALITY
@@ -57,6 +61,8 @@ private val EXPIRE_PARAM = Regex("[?&]expire=(\\d+)")
 private const val UNKNOWN_EXPIRY_SECONDS = 60 * 60L
 
 private const val MAX_TRACKING_EXTRAS = 64
+private const val LOOKUP_START_MS = 500L
+private const val LOOKUP_WAIT_MS = 10_000L
 
 internal fun Throwable.isConnectionFailure(): Boolean = generateSequence(this) { it.cause }.take(8).any { it is IOException }
 
@@ -115,16 +121,11 @@ internal class StreamRepositoryImpl(
 
     override suspend fun getPlaybackTracking(videoId: String): PlaybackTracking? =
         withContext(Dispatchers.IO) {
+            storedTracking(videoId)?.let { return@withContext it }
+            delay(LOOKUP_START_MS)
+            withTimeoutOrNull(LOOKUP_WAIT_MS) { lookups.first { videoId !in it } }
+            storedTracking(videoId)?.let { return@withContext it }
             val stored = localDataSource.getNewFormat(videoId)
-            if (stored != null && stored.expiredTime.isAfter(now())) {
-                val playback = stored.playbackTrackingVideostatsPlaybackUrl
-                val atr = stored.playbackTrackingAtrUrl
-                val watchtime = stored.playbackTrackingVideostatsWatchtimeUrl
-                val extras = trackingExtras[videoId]
-                if (playback != null && atr != null && watchtime != null && extras != null) {
-                    return@withContext extras.toTracking(playback, atr, watchtime, newCpn())
-                }
-            }
             val triple = youTube.player(videoId).getOrNull() ?: return@withContext null
             val cpn = triple.first ?: return@withContext null
             val response = triple.second
@@ -150,6 +151,18 @@ internal class StreamRepositoryImpl(
             }
             extras.toTracking(playback, atr, watchtime, cpn)
         }
+
+    private val lookups = MutableStateFlow<List<String>>(emptyList())
+
+    private suspend fun storedTracking(videoId: String): PlaybackTracking? {
+        val stored = localDataSource.getNewFormat(videoId)?.takeIf { it.expiredTime.isAfter(now()) } ?: return null
+        return trackingExtras[videoId]?.toTracking(
+            stored.playbackTrackingVideostatsPlaybackUrl ?: return null,
+            stored.playbackTrackingAtrUrl ?: return null,
+            stored.playbackTrackingVideostatsWatchtimeUrl ?: return null,
+            newCpn(),
+        )
+    }
 
     private data class TrackingExtras(
         val delayplayUrl: String?,
@@ -440,7 +453,9 @@ internal class StreamRepositoryImpl(
                     connectionFailures.update { ids -> if (lostConnection) ids + videoId else ids - videoId }
                     emit(null)
                 }
-        }.flowOn(Dispatchers.IO)
+        }.onStart { lookups.update { it + videoId } }
+            .onCompletion { lookups.update { it - videoId } }
+            .flowOn(Dispatchers.IO)
 
     private fun accountBlock(): Int? =
         when {

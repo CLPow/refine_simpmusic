@@ -1,5 +1,6 @@
 package com.maxrave.kotlinytmusicscraper
 
+import kotlin.coroutines.cancellation.CancellationException
 import com.maxrave.domain.extension.now
 import com.maxrave.kotlinytmusicscraper.extractor.Extractor
 import com.maxrave.kotlinytmusicscraper.models.Context
@@ -1019,7 +1020,11 @@ class Ytmusic {
 
     suspend fun is403Url(url: String): Boolean {
         return try {
-            return httpClient.head(url).status.value in 400..499
+            httpClient.head(url).status.value in 400..499
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            false
         } catch (e: Exception) {
             e.printStackTrace()
             true

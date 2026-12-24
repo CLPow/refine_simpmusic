@@ -1,5 +1,7 @@
 package com.maxrave.media3.exoplayer
 
+import kotlinx.coroutines.withTimeoutOrNull
+import com.maxrave.common.PlayTiming
 import com.maxrave.media3.di.PremiumOnlyException
 import com.maxrave.media3.di.WifiOnlyException
 import com.maxrave.domain.mediaservice.handler.PREMIUM_ONLY_ERROR_CODE_NAME
@@ -54,6 +56,8 @@ import java.util.concurrent.ConcurrentHashMap
 private const val TAG = "ExoPlayerAdapter"
 
 private const val PRECACHE_MAX_AGE_MS = 3 * 60 * 60 * 1000L
+private const val PRECACHE_SETTLE_MS = 500L
+private const val PRECACHE_WAIT_MS = 15_000L
 
 private const val REBUFFER_RESUME_MS = 2_000
 
@@ -1305,6 +1309,7 @@ internal class ExoPlayerAdapter(
                     val player: ExoPlayer
                     if (cachedPlayerEntry != null && cachedPlayerEntry.isUsable()) {
                         Logger.d(TAG, "Using precached player for $videoId")
+                        PlayTiming.shared.mark(videoId, PlayTiming.Step.PRELOADED)
                         player = cachedPlayerEntry.player
                     } else {
                         if (cachedPlayerEntry != null) {
@@ -1405,7 +1410,10 @@ internal class ExoPlayerAdapter(
                             if (dur > 0) cachedDuration = dur
                             retryCount = 0
                             retryVideoId = null
-                            if (player == currentPlayer) listeners.forEach { it.onPlaybackConfirmed() }
+                            if (player == currentPlayer) {
+                                currentMediaItem?.mediaId?.let { id -> PlayTiming.shared.ready(id)?.let { Logger.w("PlayTiming", it) } }
+                                listeners.forEach { it.onPlaybackConfirmed() }
+                            }
                         }
 
                         Player.STATE_BUFFERING -> {
@@ -1620,16 +1628,20 @@ internal class ExoPlayerAdapter(
         precacheJob =
             coroutineScope.launch {
                 try {
-                    val upcoming = upcomingIndices(maxPrecacheCount)
-                    val indicesToPrecache = upcoming.filter { !precachedPlayers.containsKey(playlist.getOrNull(it)?.mediaId) }
-
-                    val wanted = upcoming.mapNotNull { playlist.getOrNull(it)?.mediaId }.toSet()
+                    val wanted = upcomingIndices(maxPrecacheCount).mapNotNull { playlist.getOrNull(it)?.mediaId }.toSet()
                     precachedPlayers.entries.removeIf { (videoId, cached) ->
                         val stale = (videoId !in wanted && videoId != currentMediaItem?.mediaId) || !cached.isUsable()
                         if (stale) cleanupPlayerInternal(cached.player)
                         stale
                     }
 
+                    delay(PRECACHE_SETTLE_MS)
+                    withTimeoutOrNull(PRECACHE_WAIT_MS) {
+                        while (currentPlayer?.playbackState != Player.STATE_READY) delay(200)
+                    }
+
+                    val indicesToPrecache =
+                        upcomingIndices(maxPrecacheCount).filter { !precachedPlayers.containsKey(playlist.getOrNull(it)?.mediaId) }
                     for (idx in indicesToPrecache) {
                         if (!isActive) break
 

@@ -1,5 +1,6 @@
 package com.maxrave.media3.di
 
+import com.maxrave.common.PlayTiming
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.SharingStarted
 import com.maxrave.domain.repository.AlbumRepository
@@ -266,6 +267,7 @@ private fun provideResolvingDataSourceFactory(
         }
         var dataSpecReturn: DataSpec = dataSpec
         var resolved = false
+        PlayTiming.shared.mark(mediaId, PlayTiming.Step.RESOLVE)
         // Runs on ExoPlayer's loader thread, never Main, so blocking here is the intended shape.
         runBlocking(Dispatchers.IO) {
             val stored = streamRepository.getNewFormat(mediaId).lastOrNull()
@@ -309,6 +311,7 @@ private fun provideResolvingDataSourceFactory(
             }
             throw java.io.IOException("Failed to resolve stream URL for $mediaId")
         }
+        PlayTiming.shared.mark(mediaId, PlayTiming.Step.RESOLVED)
         return@Factory dataSpecReturn
     }
 }

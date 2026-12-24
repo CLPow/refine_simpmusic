@@ -1,5 +1,7 @@
 package com.simpmusic.media_jvm.mpv
 
+import kotlinx.coroutines.withTimeoutOrNull
+import com.maxrave.common.PlayTiming
 import com.maxrave.common.MERGING_DATA_TYPE
 import com.maxrave.domain.data.player.GenericMediaItem
 import com.maxrave.domain.data.player.GenericPlaybackParameters
@@ -44,6 +46,8 @@ private const val TAG = "MpvPlayerAdapter"
 private const val MPV_ERROR_CODE = 2000
 
 private const val PRECACHE_MAX_AGE_MS = 3 * 60 * 60 * 1000L
+private const val PRECACHE_SETTLE_MS = 500L
+private const val PRECACHE_WAIT_MS = 15_000L
 
 private const val MAX_RECOVERIES_PER_TRACK = 4
 
@@ -1239,7 +1243,10 @@ class MpvPlayerAdapter(
                     if (!playbackConfirmed && newTimeMs > confirmFromMs + CONFIRM_PROGRESS_MS) {
                         playbackConfirmed = true
                         coroutineScope.launch {
-                            if (currentPlayer === player) notifyListeners { onPlaybackConfirmed() }
+                            if (currentPlayer === player) {
+                                currentMediaItem?.mediaId?.let { id -> PlayTiming.shared.ready(id)?.let { Logger.w("PlayTiming", it) } }
+                                notifyListeners { onPlaybackConfirmed() }
+                            }
                         }
                     }
                 }
@@ -1352,16 +1359,20 @@ class MpvPlayerAdapter(
         precacheJob =
             coroutineScope.launch {
                 try {
-                    val upcoming = upcomingIndices(maxPrecacheCount)
-                    val indicesToPrecache = upcoming.filter { !precachedPlayers.containsKey(playlist.getOrNull(it)?.mediaId) }
-
-                    val wanted = upcoming.mapNotNull { playlist.getOrNull(it)?.mediaId }.toSet()
+                    val wanted = upcomingIndices(maxPrecacheCount).mapNotNull { playlist.getOrNull(it)?.mediaId }.toSet()
                     precachedPlayers.entries.removeIf { (videoId, cached) ->
                         val stale = (videoId !in wanted && videoId != currentMediaItem?.mediaId) || !cached.isUsable()
                         if (stale) cleanupPlayerInternal(cached.player)
                         stale
                     }
 
+                    delay(PRECACHE_SETTLE_MS)
+                    withTimeoutOrNull(PRECACHE_WAIT_MS) {
+                        while (!playbackConfirmed && internalState != InternalState.PAUSED) delay(200)
+                    }
+
+                    val indicesToPrecache =
+                        upcomingIndices(maxPrecacheCount).filter { !precachedPlayers.containsKey(playlist.getOrNull(it)?.mediaId) }
                     for (idx in indicesToPrecache) {
                         if (!isActive) break
 
@@ -1580,6 +1591,7 @@ class MpvPlayerAdapter(
 
     private suspend fun extractAudioUrl(audioId: String): String? {
         Logger.w(TAG, "Extracting playable URL for $audioId")
+        PlayTiming.shared.mark(audioId, PlayTiming.Step.RESOLVE)
 
         val downloadFiles =
             File(getDownloadPath()).listFiles()?.filter {

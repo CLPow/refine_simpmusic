@@ -1,5 +1,6 @@
 package com.maxrave.kotlinytmusicscraper.extractor
 
+import com.maxrave.common.PlayTiming
 import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.ReturnCode
 import com.maxrave.kotlinytmusicscraper.models.SongItem
@@ -43,6 +44,7 @@ actual class Extractor {
                 streamsList.mapNotNull {
                     (it.itagItem?.id ?: return@mapNotNull null) to it.content
                 }
+            PlayTiming.shared.mark(videoId, PlayTiming.Step.EXTRACTED)
             if (!pipeResult.hasRequiredItags()) {
                 Logger.d(
                     TAG,
