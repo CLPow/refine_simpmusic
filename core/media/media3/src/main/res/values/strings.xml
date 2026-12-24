@@ -26,6 +26,7 @@
     <string name="liked_music">Liked music</string>
     <string name="your_artists">Your artists</string>
     <string name="car_nothing_to_play">Couldn\'t play that. Try something else.</string>
+    <string name="car_play_all">Play all</string>
     <string name="car_songs">Songs</string>
     <string name="car_artists">Artists</string>
     <string name="car_singles">Singles</string>

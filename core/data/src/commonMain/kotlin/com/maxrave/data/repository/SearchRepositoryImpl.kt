@@ -235,6 +235,7 @@ internal class SearchRepositoryImpl(
                         parseSearchPlaylist(result).let { list ->
                             listPlaylist.addAll(list)
                         }
+                        emit(Resource.Success<ArrayList<PlaylistsResult>>(ArrayList(listPlaylist)))
                         var count = 0
                         while (count < 2 && countinueParam != null) {
                             youTube

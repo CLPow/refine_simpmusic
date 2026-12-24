@@ -46,6 +46,7 @@ private const val MOOD_ARTWORK_TTL_MILLIS = 7L * 24 * 60 * 60 * 1000
 private data class CachedHome(
     val items: List<HomeItem>,
     val background: String? = null,
+    val account: String? = null,
 )
 
 @OptIn(ExperimentalTime::class)
@@ -242,6 +243,7 @@ internal class HomeRepositoryImpl(
                 val fs = fileSystem()
                 if (!fs.exists(homeCachePath)) return@withContext null
                 val cached = moodJson.decodeFromString<CachedHome>(fs.read(homeCachePath) { readUtf8() })
+                if (cached.account != null && cached.account != dataStoreManager.dataSyncId.first()) return@withContext null
                 cached.items.takeIf { it.isNotEmpty() }?.let { it to cached.background }
             } catch (e: CancellationException) {
                 throw e
@@ -258,7 +260,7 @@ internal class HomeRepositoryImpl(
         try {
             val fs = fileSystem()
             val tmp = "${fileDir()}/home_cache.json.tmp".toPath()
-            fs.write(tmp) { writeUtf8(moodJson.encodeToString(CachedHome(items, background))) }
+            fs.write(tmp) { writeUtf8(moodJson.encodeToString(CachedHome(items, background, dataStoreManager.dataSyncId.first()))) }
             fs.atomicMove(tmp, homeCachePath)
         } catch (e: CancellationException) {
             throw e

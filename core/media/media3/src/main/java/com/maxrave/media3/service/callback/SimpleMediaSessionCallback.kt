@@ -1,5 +1,15 @@
 package com.maxrave.media3.service.callback
 
+import com.maxrave.domain.data.model.searchResult.playlists.PlaylistsResult
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import android.provider.MediaStore
+import android.os.SystemClock
 import android.content.BroadcastReceiver
 import android.content.IntentFilter
 import android.media.AudioManager
@@ -132,7 +142,30 @@ internal class SimpleMediaSessionCallback(
     }
     private val searchResults = java.util.concurrent.ConcurrentHashMap<String, List<MediaItem>>()
 
-    private val onlinePlaylistCache = java.util.concurrent.ConcurrentHashMap<String, List<Track>>()
+    private class OnlinePlaylist(
+        val tracks: List<Track>,
+        val continuation: String?,
+    )
+
+    private val onlinePlaylistCache = java.util.concurrent.ConcurrentHashMap<String, OnlinePlaylist>()
+
+    @Volatile private var latestSearch: String? = null
+
+    private val homeLoad = Mutex()
+
+    @Volatile private var homeLoadedAt = 0L
+
+    @Volatile private var homeAccount: String? = null
+
+    private val playlistsLoad = Mutex()
+
+    @Volatile private var onlinePlaylists: List<PlaylistsResult> = emptyList()
+
+    @Volatile private var onlinePlaylistsLoadedAt = 0L
+
+    @Volatile private var onlinePlaylistsAccount: String? = null
+
+    private val artworkBackfill = Mutex()
 
     private val artistSongCache = java.util.concurrent.ConcurrentHashMap<String, List<Track>>()
 
@@ -353,7 +386,12 @@ internal class SimpleMediaSessionCallback(
         params: MediaLibraryService.LibraryParams?,
     ): ListenableFuture<LibraryResult<Void>> =
         scope.future(Dispatchers.IO) {
-            val items = searchItems(query)
+            latestSearch = query
+            if (searchResults[query].isNullOrEmpty()) {
+                delay(SEARCH_SETTLE_MS)
+                if (latestSearch != query) return@future LibraryResult.ofVoid()
+            }
+            val items = searchResults[query]?.takeIf { it.isNotEmpty() } ?: searchItems(query)
             searchResults[query] = items
             if (searchResults.size > 8) searchResults.keys.firstOrNull { it != query }?.let(searchResults::remove)
             session.notifySearchResultChanged(browser, query, items.size, params)
@@ -364,7 +402,7 @@ internal class SimpleMediaSessionCallback(
         query: String,
         limit: Int,
     ): List<Track> =
-        (searchRepository.getSearchDataSong(query).lastOrNull() as? Resource.Success)
+        (searchRepository.getSearchDataSong(query).firstOrNull() as? Resource.Success)
             ?.data
             ?.toListTrack()
             ?.filter { MusicVideoType.isPlayableSong(it.videoType) }
@@ -375,9 +413,9 @@ internal class SimpleMediaSessionCallback(
     private suspend fun searchItems(query: String): List<MediaItem> =
         coroutineScope {
             val songs = async { searchSongs(query, SEARCH_SONGS) }
-            val artists = async { (searchRepository.getSearchDataArtist(query).lastOrNull() as? Resource.Success)?.data.orEmpty() }
-            val albums = async { (searchRepository.getSearchDataAlbum(query).lastOrNull() as? Resource.Success)?.data.orEmpty() }
-            val playlists = async { (searchRepository.getSearchDataPlaylist(query).lastOrNull() as? Resource.Success)?.data.orEmpty() }
+            val artists = async { (searchRepository.getSearchDataArtist(query).firstOrNull() as? Resource.Success)?.data.orEmpty() }
+            val albums = async { (searchRepository.getSearchDataAlbum(query).firstOrNull() as? Resource.Success)?.data.orEmpty() }
+            val playlists = async { (searchRepository.getSearchDataPlaylist(query).firstOrNull() as? Resource.Success)?.data.orEmpty() }
             val songsTitle = context.getString(R.string.car_songs)
             val artistsTitle = context.getString(R.string.car_artists)
             val albumsTitle = context.getString(R.string.albums)
@@ -406,6 +444,180 @@ internal class SimpleMediaSessionCallback(
                     ).inSection(playlistsTitle, CONTENT_STYLE_GRID_ITEM)
                 }
         }
+
+    private suspend fun homeShelves(session: MediaLibrarySession): List<HomeItem> {
+        val account = dataStoreManager.dataSyncId.first()
+        if (homeAccount != account) {
+            homeAccount = account
+            homeLoadedAt = 0L
+            listHomeItem = emptyList()
+        }
+        if (listHomeItem.isEmpty()) {
+            listHomeItem =
+                homeRepository
+                    .getCachedHome()
+                    ?.first
+                    .orEmpty()
+                    .filter { it.title.isNotBlank() }
+        }
+        if (listHomeItem.isEmpty()) {
+            loadHome()
+        } else if (SystemClock.elapsedRealtime() - homeLoadedAt > BROWSE_FRESH_MS || homeLoadedAt == 0L) {
+            scope.launch(Dispatchers.IO) {
+                val before = listHomeItem
+                loadHome()
+                if (listHomeItem != before) notifyChanged(session, HOME, listHomeItem.sumOf { minOf(it.contents.size, HOME_ITEMS_PER_SHELF) })
+            }
+        }
+        return listHomeItem
+    }
+
+    private suspend fun loadHome() =
+        homeLoad.withLock {
+            if (homeLoadedAt != 0L && SystemClock.elapsedRealtime() - homeLoadedAt <= BROWSE_FRESH_MS) return@withLock
+            val first =
+                homeRepository
+                    .getHomeData(
+                        viewString = context.getString(R.string.view_count),
+                        songString = context.getString(R.string.song),
+                    ).lastOrNull()
+                    ?.data
+            val shelves = ArrayList(first?.second.orEmpty())
+            var continueParam = first?.first
+            var pages = 0
+            while (!continueParam.isNullOrEmpty() && pages < HOME_CONTINUATION_PAGES) {
+                val more =
+                    homeRepository
+                        .getHomeDataContinue(
+                            continueParam,
+                            viewString = context.getString(R.string.view_count),
+                            songString = context.getString(R.string.song),
+                        ).lastOrNull()
+                        ?.data
+                shelves.addAll(more?.second.orEmpty())
+                continueParam = more?.first
+                pages++
+            }
+            val named = shelves.filter { it.title.isNotBlank() }
+            if (named.isNotEmpty()) {
+                listHomeItem = named
+                homeLoadedAt = SystemClock.elapsedRealtime()
+            }
+        }
+
+    private suspend fun notifyChanged(
+        session: MediaLibrarySession,
+        parentId: String,
+        count: Int,
+    ) = withContext(Dispatchers.Main) { session.notifyChildrenChanged(parentId, count, null) }
+
+    private suspend fun loadOnlinePlaylists() =
+        playlistsLoad.withLock {
+            val account = dataStoreManager.dataSyncId.first()
+            val fresh = onlinePlaylistsLoadedAt != 0L && SystemClock.elapsedRealtime() - onlinePlaylistsLoadedAt <= BROWSE_FRESH_MS
+            if (fresh && onlinePlaylistsAccount == account) return@withLock
+            if (onlinePlaylistsAccount != account) onlinePlaylists = emptyList()
+            try {
+                val rows =
+                    (playlistRepository.getLibraryPlaylist().lastOrNull().orEmpty() + playlistRepository.getMixedForYou().lastOrNull().orEmpty())
+                        .distinctBy { it.browseId }
+                if (rows.isNotEmpty()) {
+                    onlinePlaylists = rows
+                    onlinePlaylistsLoadedAt = SystemClock.elapsedRealtime()
+                }
+                onlinePlaylistsAccount = account
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(TAG, "Could not load YouTube playlists: ${e.message}")
+            }
+        }
+
+    private suspend fun onlinePlaylist(playlistId: String): OnlinePlaylist {
+        onlinePlaylistCache[playlistId]?.let { return it }
+        val page =
+            playlistRepository
+                .getPlaylistData(playlistId, context.getString(R.string.view_count))
+                .lastOrNull()
+                ?.data
+        val playlist =
+            OnlinePlaylist(
+                page
+                    ?.first
+                    ?.tracks
+                    .orEmpty()
+                    .filter { MusicVideoType.isPlayableSong(it.videoType) },
+                page?.second,
+            )
+        if (playlist.tracks.isNotEmpty()) onlinePlaylistCache[playlistId] = playlist
+        return playlist
+    }
+
+    private suspend fun backfillArtistArtwork(session: MediaLibrarySession) {
+        if (!artworkBackfill.tryLock()) return
+        try {
+            val missing =
+                artistRepository
+                    .getFollowedArtists()
+                    .first()
+                    .filter { it.thumbnails.isNullOrBlank() }
+                    .take(ARTWORK_BACKFILL_PER_BROWSE)
+            var found = false
+            missing.forEach { artist ->
+                try {
+                    artistRepository
+                        .getArtistData(artist.channelId)
+                        .lastOrNull()
+                        ?.data
+                        ?.thumbnails
+                        ?.lastOrNull()
+                        ?.url
+                        ?.let { url ->
+                            artistRepository.updateArtistImage(artist.channelId, url)
+                            found = true
+                        }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.w(TAG, "artwork backfill failed for ${artist.name}: ${e.message}")
+                }
+            }
+            if (found) notifyChanged(session, "$HOME/$ARTIST", artistRepository.getFollowedArtists().first().size)
+        } finally {
+            artworkBackfill.unlock()
+        }
+    }
+
+    private fun withPlayAll(
+        parentId: String,
+        children: List<MediaItem>,
+    ): List<MediaItem> {
+        val list =
+            parentId == FAVORITE ||
+                parentId == DOWNLOADED ||
+                parentId == "$HOME/$RECENT" ||
+                parentId.startsWith("$ONLINE_PLAYLIST/") ||
+                parentId.startsWith("$ALBUM/") ||
+                parentId.startsWith("$PLAYLIST/")
+        if (!list || children.size < 2) return children
+        val first = children.firstOrNull { it.mediaMetadata.isPlayable == true } ?: return children
+        val row =
+            MediaItem
+                .Builder()
+                .setMediaId("$PLAY_ALL/${first.mediaId}")
+                .setMediaMetadata(
+                    MediaMetadata
+                        .Builder()
+                        .setTitle(context.getString(R.string.car_play_all))
+                        .setArtworkUri(drawableUri(R.drawable.baseline_play_all_24))
+                        .setIsPlayable(true)
+                        .setIsBrowsable(false)
+                        .setMediaType(MediaMetadata.MEDIA_TYPE_PLAYLIST)
+                        .setExtras(contentStyle(playable = CONTENT_STYLE_LIST_ITEM))
+                        .build(),
+                ).build()
+        return listOf(row) + children
+    }
 
     private fun List<Thumbnail>.artwork(): Uri? = lastOrNull()?.url?.asSquareArtwork()?.toUri()
 
@@ -549,55 +761,33 @@ internal class SimpleMediaSessionCallback(
                                         MediaMetadata.MEDIA_TYPE_PLAYLIST,
                                     )
                                 }
-                        val online =
-                            runCatching {
-                                (playlistRepository.getLibraryPlaylist().lastOrNull().orEmpty() +
-                                    playlistRepository.getMixedForYou().lastOrNull().orEmpty())
-                                    .distinctBy { it.browseId }
-                                    .map { yt ->
-                                        browsableMediaItem(
-                                            "$ONLINE_PLAYLIST/${yt.browseId}",
-                                            yt.title,
-                                            yt.author.takeIf { a -> a.isNotBlank() } ?: yt.itemCount,
-                                            yt.thumbnails
-                                                .lastOrNull()
-                                                ?.url
-                                                ?.toUri(),
-                                            MediaMetadata.MEDIA_TYPE_PLAYLIST,
-                                        )
-                                    }
-                            }.onFailure {
-                                Logger.w(TAG, "Could not load YouTube playlists: ${it.message}")
-                            }.getOrDefault(emptyList())
-                        local + online
+                        if (onlinePlaylistsAccount != dataStoreManager.dataSyncId.first()) onlinePlaylists = emptyList()
+                        if (local.isEmpty() && onlinePlaylists.isEmpty()) {
+                            loadOnlinePlaylists()
+                        } else {
+                            scope.launch(Dispatchers.IO) {
+                                val before = onlinePlaylists
+                                loadOnlinePlaylists()
+                                if (onlinePlaylists != before) notifyChanged(session, PLAYLIST, local.size + onlinePlaylists.size)
+                            }
+                        }
+                        local +
+                            onlinePlaylists.map { yt ->
+                                browsableMediaItem(
+                                    "$ONLINE_PLAYLIST/${yt.browseId}",
+                                    yt.title,
+                                    yt.author.takeIf { a -> a.isNotBlank() } ?: yt.itemCount,
+                                    yt.thumbnails
+                                        .lastOrNull()
+                                        ?.url
+                                        ?.toUri(),
+                                    MediaMetadata.MEDIA_TYPE_PLAYLIST,
+                                )
+                            }
                     }
 
                     HOME -> {
-                        val temp =
-                            homeRepository
-                                .getHomeData(
-                                    viewString = context.getString(R.string.view_count),
-                                    songString = context.getString(R.string.song),
-                                ).lastOrNull()
-                                ?.data
-                        val shelves = ArrayList(temp?.second ?: emptyList())
-                        var continueParam = temp?.first
-                        var pages = 0
-                        while (!continueParam.isNullOrEmpty() && pages < HOME_CONTINUATION_PAGES) {
-                            val more =
-                                homeRepository
-                                    .getHomeDataContinue(
-                                        continueParam,
-                                        viewString = context.getString(R.string.view_count),
-                                        songString = context.getString(R.string.song),
-                                    ).lastOrNull()
-                                    ?.data
-                            shelves.addAll(more?.second ?: emptyList())
-                            continueParam = more?.first
-                            pages++
-                        }
-                        listHomeItem = shelves.filter { it.title.isNotBlank() }
-                        listHomeItem.flatMap { shelf ->
+                        homeShelves(session).flatMap { shelf ->
                             shelfItems(shelf)
                                 .take(HOME_ITEMS_PER_SHELF)
                                 .map { it.withGroupTitle(shelf.title) }
@@ -624,24 +814,7 @@ internal class SimpleMediaSessionCallback(
                     }
 
                     "$HOME/$ARTIST" -> {
-                        val followed = artistRepository.getFollowedArtists().first()
-                        followed
-                            .filter { it.thumbnails.isNullOrBlank() }
-                            .take(ARTWORK_BACKFILL_PER_BROWSE)
-                            .forEach { artist ->
-                                runCatching {
-                                    artistRepository
-                                        .getArtistData(artist.channelId)
-                                        .lastOrNull()
-                                        ?.data
-                                        ?.thumbnails
-                                        ?.lastOrNull()
-                                        ?.url
-                                        ?.let { url -> artistRepository.updateArtistImage(artist.channelId, url) }
-                                }.onFailure {
-                                    Logger.w(TAG, "artwork backfill failed for ${artist.name}: ${it.message}")
-                                }
-                            }
+                        scope.launch(Dispatchers.IO) { backfillArtistArtwork(session) }
                         artistRepository
                             .getFollowedArtists()
                             .first()
@@ -661,17 +834,8 @@ internal class SimpleMediaSessionCallback(
                         when {
                             parentId.startsWith("$ONLINE_PLAYLIST/") -> {
                                 val playlistId = parentId.substringAfter("$ONLINE_PLAYLIST/")
-                                val tracks =
-                                    playlistRepository
-                                        .getPlaylistData(playlistId, context.getString(R.string.view_count))
-                                        .lastOrNull()
-                                        ?.data
-                                        ?.first
-                                        ?.tracks
-                                        .orEmpty()
-                                        .filter { MusicVideoType.isPlayableSong(it.videoType) }
-                                onlinePlaylistCache[playlistId] = tracks
-                                tracks.map { track ->
+                                if (page == 0) onlinePlaylistCache.remove(playlistId)
+                                onlinePlaylist(playlistId).tracks.map { track ->
                                     track
                                         .toSongEntity()
                                         .also { songRepository.insertSong(it).first() }
@@ -772,11 +936,12 @@ internal class SimpleMediaSessionCallback(
                         }
                     }
                 }
+            val rows = withPlayAll(parentId, children)
             val paged =
                 if (pageSize in 1 until Int.MAX_VALUE) {
-                    children.drop(page * pageSize).take(pageSize)
+                    rows.drop(page * pageSize).take(pageSize)
                 } else {
-                    children
+                    rows
                 }
             return@future LibraryResult.ofItemList(paged, libraryParams)
         }
@@ -960,6 +1125,48 @@ internal class SimpleMediaSessionCallback(
         return true
     }
 
+    private suspend fun spokenCollection(item: MediaItem): String? {
+        val query = item.requestMetadata.searchQuery ?: return null
+        val focus =
+            @Suppress("DEPRECATION")
+            item.requestMetadata.extras
+                ?.getString(MediaStore.EXTRA_MEDIA_PLAYLIST)
+        val local = localPlaylistRepository.getAllLocalPlaylists().first()
+        if (matchSpokenRequest(query, focus, emptyList()) == null && (focus != null || query.contains("playlist", ignoreCase = true))) {
+            withTimeoutOrNull(VOICE_LOOKUP_MS) { withContext(Dispatchers.IO) { loadOnlinePlaylists() } }
+        }
+        val online = onlinePlaylists
+        return when (val match = matchSpokenRequest(query, focus, local.map { it.title } + online.map { it.title })) {
+            SpokenRequest.Liked -> {
+                songRepository
+                    .getLikedSongs()
+                    .first()
+                    .firstOrNull()
+                    ?.let { "$FAVORITE/${it.videoId}" }
+            }
+
+            SpokenRequest.Downloads -> {
+                songRepository
+                    .getDownloadedSongs()
+                    .first()
+                    ?.firstOrNull()
+                    ?.let { "$DOWNLOADED/${it.videoId}" }
+            }
+
+            is SpokenRequest.Named -> {
+                if (match.index < local.size) {
+                    val playlist = local[match.index]
+                    playlist.tracks?.firstOrNull()?.let { "$PLAYLIST/${playlist.id}/$it" }
+                } else {
+                    val id = online[match.index - local.size].browseId
+                    onlinePlaylist(id).tracks.firstOrNull()?.let { "$ONLINE_PLAYLIST/$id/${it.videoId}" }
+                }
+            }
+
+            null -> null
+        }
+    }
+
     private suspend fun loadRequested(
         mediaSession: MediaSession,
         mediaItems: List<MediaItem>,
@@ -973,13 +1180,15 @@ internal class SimpleMediaSessionCallback(
                 if (!mediaPlayerHandler.restoreQueueAndPlay() && !playLiked()) return null
                 return stagedQueue(mediaSession, startIndex, startPositionMs)
             }
+            spokenCollection(item)?.let { firstId ->
+                loadRequested(mediaSession, listOf(MediaItem.Builder().setMediaId(firstId).build()), startIndex, startPositionMs)?.let { return it }
+            }
             val top = searchSongs(spoken, 1).firstOrNull() ?: return null
             startSongRadio(top)
             return stagedQueue(mediaSession, startIndex, startPositionMs)
         }
         val path =
-            mediaItems.firstOrNull()?.mediaId?.split("/")
-                ?: return null
+            item.mediaId.removePrefix("$PLAY_ALL/").split("/")
         return when (path.firstOrNull()) {
             SONG -> {
                 val songId = path.getOrNull(1) ?: return null
@@ -991,26 +1200,17 @@ internal class SimpleMediaSessionCallback(
             ONLINE_PLAYLIST -> {
                 val playlistId = path.getOrNull(1) ?: return null
                 val songId = path.getOrNull(2) ?: return null
-                val tracks =
-                    onlinePlaylistCache[playlistId]
-                        ?: playlistRepository
-                            .getPlaylistData(playlistId, context.getString(R.string.view_count))
-                            .lastOrNull()
-                            ?.data
-                            ?.first
-                            ?.tracks
-                            .orEmpty()
-                            .filter { MusicVideoType.isPlayableSong(it.videoType) }
-                            .also { onlinePlaylistCache[playlistId] = it }
+                val playlist = onlinePlaylist(playlistId)
+                val tracks = playlist.tracks
                 val clicked = tracks.firstOrNull { it.videoId == songId } ?: return null
                 mediaPlayerHandler.setQueueData(
                     QueueData.Data(
                         listTracks = ArrayList(tracks),
                         firstPlayedTrack = clicked,
                         playlistId = playlistId,
-                        playlistName = clicked.album?.name.orEmpty(),
+                        playlistName = onlinePlaylists.find { it.browseId.removePrefix("VL") == playlistId.removePrefix("VL") }?.title ?: clicked.album?.name.orEmpty(),
                         playlistType = PlaylistType.PLAYLIST,
-                        continuation = null,
+                        continuation = playlist.continuation,
                     ),
                 )
                 mediaPlayerHandler.loadMediaItem(clicked, Config.PLAYLIST_CLICK, tracks.indexOf(clicked))
@@ -1463,6 +1663,14 @@ internal class SimpleMediaSessionCallback(
         private const val RECENT_LIMIT = 50
 
         private const val SEARCH_SONGS = 8
+
+        private const val SEARCH_SETTLE_MS = 800L
+
+        private const val BROWSE_FRESH_MS = 10 * 60_000L
+
+        private const val VOICE_LOOKUP_MS = 5_000L
+
+        const val PLAY_ALL = "__play_all"
 
         private const val SEARCH_COLLECTIONS = 6
 
