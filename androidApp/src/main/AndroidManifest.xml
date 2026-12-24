@@ -208,6 +208,10 @@
         </service>
 
         <receiver
+            android:name="com.maxrave.media3.service.download.RetryDownloadsReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name="androidx.media3.session.MediaButtonReceiver"
             android:exported="true">
             <intent-filter>

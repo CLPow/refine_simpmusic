@@ -1,5 +1,6 @@
 package com.maxrave.data.repository
 
+import com.maxrave.domain.data.model.song.SongRating
 import com.maxrave.domain.data.model.queue.RadioChip
 import com.maxrave.data.parser.parseMixedContent
 import com.maxrave.domain.data.model.home.HomeItem
@@ -419,9 +420,17 @@ internal class SongRepositoryImpl(
             }
         }.flowOn(Dispatchers.IO)
 
-    override suspend fun getLikeStatus(videoId: String): Flow<Boolean> =
+    override fun getSongRating(videoId: String): Flow<SongRating> =
         flow {
-            emit(youTube.getLikedInfo(videoId).getOrNull() == LikeStatus.LIKE)
+            youTube.getLikedInfo(videoId).onSuccess { status ->
+                emit(
+                    when (status) {
+                        LikeStatus.LIKE -> SongRating.LIKED
+                        LikeStatus.DISLIKE -> SongRating.DISLIKED
+                        else -> SongRating.NONE
+                    },
+                )
+            }
         }.flowOn(Dispatchers.IO)
 
     override suspend fun dislikeOnYouTube(mediaId: String?): Flow<Int> =

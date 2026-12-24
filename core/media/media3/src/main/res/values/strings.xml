@@ -21,6 +21,15 @@
         <item quantity="one">%d song</item>
         <item quantity="other">%d songs</item>
     </plurals>
+    <plurals name="n_downloaded">
+        <item quantity="one">%d song downloaded</item>
+        <item quantity="other">%d songs downloaded</item>
+    </plurals>
+    <plurals name="n_not_downloaded">
+        <item quantity="one">%d song couldn\'t be downloaded</item>
+        <item quantity="other">%d songs couldn\'t be downloaded</item>
+    </plurals>
+    <string name="retry_downloads">Retry</string>
     <string name="recently_played">Recently played</string>
     <string name="albums">Albums</string>
     <string name="liked_music">Liked music</string>

@@ -407,6 +407,7 @@ internal class MediaServiceHandlerImpl(
         _skipSegments.value = null
         // Its own job, so a cancelled metadata lookup below never takes the report down with it.
         startReporting(videoId)
+        _controlState.update { it.copy(isDisliked = false) }
         getDataOfNowPlayingTrackStateJob?.cancel()
         getDataOfNowPlayingTrackStateJob =
             coroutineScope.launch {
@@ -827,6 +828,7 @@ internal class MediaServiceHandlerImpl(
                     id = id.removePrefix("Video")
                 }
                 val liking = !(controlState.first().isLiked)
+                if (liking) _controlState.update { it.copy(isDisliked = false) }
                 songRepository.updateLikeStatus(id, if (liking) 1 else 0)
                 if (dataStoreManager.cookie.first().isNotEmpty()) {
                     val code =
@@ -844,6 +846,17 @@ internal class MediaServiceHandlerImpl(
     override fun dislike() {
         val id = player.currentMediaItem?.mediaId?.removePrefix(MERGING_DATA_TYPE.VIDEO) ?: return
         val wasLiked = controlState.value.isLiked
+        if (controlState.value.isDisliked) {
+            markDisliked(false)
+            coroutineScope.launch {
+                if (dataStoreManager.cookie.first().isNotEmpty()) {
+                    val code = songRepository.removeFromYouTubeLiked(id).firstOrNull()
+                    if (code !in 200..299) Logger.w(TAG, "YouTube undo dislike of $id answered $code")
+                }
+            }
+            return
+        }
+        markDisliked(true)
         coroutineScope.launch {
             if (player.hasNextMediaItem()) onPlayerEvent(PlayerEvent.Next)
             if (wasLiked) songRepository.updateLikeStatus(id, 0)
@@ -854,8 +867,12 @@ internal class MediaServiceHandlerImpl(
         }
     }
 
+    override fun markDisliked(disliked: Boolean) {
+        _controlState.update { it.copy(isDisliked = disliked, isLiked = it.isLiked && !disliked) }
+    }
+
     override fun like(liked: Boolean) {
-        _controlState.value = _controlState.value.copy(isLiked = liked)
+        _controlState.update { it.copy(isLiked = liked, isDisliked = it.isDisliked && !liked) }
     }
 
     override fun resetSongAndQueue() {

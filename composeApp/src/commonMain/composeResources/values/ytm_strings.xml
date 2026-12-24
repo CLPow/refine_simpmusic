@@ -328,4 +328,5 @@
     <string name="ytm_forward_30">Forward 30 seconds</string>
     <string name="ytm_sleep_end_of_episode">End of episode</string>
     <string name="ytm_sleep_timer_end_of_episode">Sleep timer: end of episode</string>
+    <string name="ytm_disliked">Disliked</string>
 </resources>

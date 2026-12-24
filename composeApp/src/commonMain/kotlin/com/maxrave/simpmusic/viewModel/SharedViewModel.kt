@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic.viewModel
 
+import com.maxrave.domain.data.model.song.SongRating
 import com.maxrave.domain.data.model.streams.YouTubeWatchEndpoint
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.viewModelScope
@@ -487,14 +488,17 @@ class SharedViewModel(
         likeStatusJob = viewModelScope.launch {
             if (videoId != null) {
                 _likeStatus.value = false
-                songRepository.getLikeStatus(videoId).collectLatest { status ->
+                val id = videoId.removePrefix(MERGING_DATA_TYPE.VIDEO)
+                songRepository.getSongRating(id).collectLatest { rating ->
                     if (mediaPlayerHandler.nowPlayingState.value.mediaItem.mediaId != videoId) return@collectLatest
-                    _likeStatus.value = status
-                    val id = videoId.removePrefix(MERGING_DATA_TYPE.VIDEO)
-                    if (status && !mediaPlayerHandler.controlState.value.isLiked) {
+                    _likeStatus.value = rating == SongRating.LIKED
+                    val liked = mediaPlayerHandler.controlState.value.isLiked
+                    if (rating == SongRating.LIKED && !liked) {
                         songRepository.updateLikeStatus(id, 1)
                         mediaPlayerHandler.like(true)
                     }
+                    if (rating == SongRating.DISLIKED && liked) songRepository.updateLikeStatus(id, 0)
+                    mediaPlayerHandler.markDisliked(rating == SongRating.DISLIKED)
                 }
             }
         }

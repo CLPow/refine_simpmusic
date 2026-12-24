@@ -38,6 +38,8 @@ interface MediaPlayerHandler {
 
     fun dislike()
 
+    fun markDisliked(disliked: Boolean)
+
     fun like(liked: Boolean)
 
     fun resetSongAndQueue()
@@ -227,6 +229,7 @@ data class ControlState(
     val isNextAvailable: Boolean,
     val isPreviousAvailable: Boolean,
     val volume: Float,
+    val isDisliked: Boolean = false,
 )
 
 data class NowPlayingTrackState(

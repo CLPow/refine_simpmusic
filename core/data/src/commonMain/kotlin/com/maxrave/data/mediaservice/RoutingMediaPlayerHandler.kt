@@ -168,6 +168,10 @@ internal class RoutingMediaPlayerHandler(
         if (isRemote) control.send(RemoteCommand.Dislike) else local.dislike()
     }
 
+    override fun markDisliked(disliked: Boolean) {
+        if (!isRemote) local.markDisliked(disliked)
+    }
+
     override fun like(liked: Boolean) {
         if (!isRemote) local.like(liked)
     }

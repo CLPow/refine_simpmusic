@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic.ui.screen
 
+import simpmusic.composeapp.generated.resources.ytm_disliked
 import androidx.compose.ui.platform.LocalDensity
 import com.maxrave.simpmusic.ui.component.RefineControlPlayingOn
 import com.maxrave.simpmusic.ui.component.RefineControlButton
@@ -257,8 +258,15 @@ fun DesktopPlayerBar(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                IconButton(onClick = { sharedViewModel.onUIEvent(UIEvent.Dislike) }) {
-                    Icon(SimpIcons.ThumbDown, contentDescription = stringResource(Res.string.ytm_dislike), tint = TextSecondary)
+                IconButton(
+                    onClick = { sharedViewModel.onUIEvent(UIEvent.Dislike) },
+                    modifier = Modifier.semantics { selected = controllerState.isDisliked },
+                ) {
+                    Icon(
+                        SimpIcons.ThumbDown,
+                        contentDescription = stringResource(if (controllerState.isDisliked) Res.string.ytm_disliked else Res.string.ytm_dislike),
+                        tint = if (controllerState.isDisliked) Color.White else TextSecondary,
+                    )
                 }
                 IconButton(
                     onClick = { sharedViewModel.onUIEvent(UIEvent.ToggleLike) },

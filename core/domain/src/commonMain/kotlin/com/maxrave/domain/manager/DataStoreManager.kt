@@ -173,6 +173,8 @@ interface DataStoreManager {
 
         const val LYRICS_CACHE_GENERATION = 3
         const val CAR_LYRICS = "car_lyrics"
+        const val DOWNLOAD_WIFI_ONLY = "download_wifi_only"
+        const val NEW_RELEASE_ALERTS = "new_release_alerts"
 
         const val REPEAT_MODE_OFF = "REPEAT_MODE_OFF"
         const val REPEAT_ONE = "REPEAT_ONE"

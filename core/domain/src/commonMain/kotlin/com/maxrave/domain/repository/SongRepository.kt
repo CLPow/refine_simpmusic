@@ -1,5 +1,6 @@
 package com.maxrave.domain.repository
 
+import com.maxrave.domain.data.model.song.SongRating
 import com.maxrave.domain.data.model.queue.RadioChip
 import com.maxrave.domain.data.model.home.HomeItem
 import com.maxrave.domain.data.entities.QueueEntity
@@ -109,7 +110,7 @@ interface SongRepository {
 
     fun getSongInfo(videoId: String): Flow<SongInfoEntity?>
 
-    suspend fun getLikeStatus(videoId: String): Flow<Boolean>
+    fun getSongRating(videoId: String): Flow<SongRating>
 
     suspend fun dislikeOnYouTube(mediaId: String?): Flow<Int>
 

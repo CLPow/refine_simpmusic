@@ -1,5 +1,7 @@
 package com.maxrave.media3.service.download
 
+import kotlinx.coroutines.flow.distinctUntilChanged
+import androidx.media3.exoplayer.scheduler.Requirements
 import android.content.Context
 import androidx.core.net.toUri
 import androidx.media3.common.util.UnstableApi
@@ -167,13 +169,7 @@ internal class DownloadUtils(
         ).apply {
             maxParallelDownloads = 3
             minRetryCount = 3
-            addListener(
-                MusicDownloadService.TerminalStateNotificationHelper(
-                    context = context,
-                    notificationHelper = downloadNotificationHelper,
-                    nextNotificationId = MusicDownloadService.NOTIFICATION_ID + 1,
-                ),
-            )
+            addListener(DownloadSummaryNotifier(context))
         }
     private var _downloads = MutableStateFlow<Map<String, Pair<DownloadHandler.Download?, DownloadHandler.Download?>>>(emptyMap())
 
@@ -226,6 +222,12 @@ internal class DownloadUtils(
     }
 
     init {
+        coroutineScope.launch(Dispatchers.Main) {
+            dataStoreManager.getString(DataStoreManager.DOWNLOAD_WIFI_ONLY).distinctUntilChanged().collect { wifiOnly ->
+                downloadManager.requirements =
+                    Requirements(if (wifiOnly == DataStoreManager.TRUE) Requirements.NETWORK_UNMETERED else Requirements.NETWORK)
+            }
+        }
         coroutineScope.launch {
             var previousIds = emptySet<String>()
             downloads.collect { download ->

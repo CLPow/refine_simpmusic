@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic.ui.screen.player.content
 
+import simpmusic.composeapp.generated.resources.ytm_disliked
 import com.maxrave.domain.mediaservice.PodcastPlayback
 import com.maxrave.domain.utils.MusicVideoType
 import com.maxrave.simpmusic.ui.icon.Speed
@@ -632,7 +633,8 @@ private fun ActionPills(
         )
         Pill(
             icon = SimpIcons.ThumbDown,
-            label = stringResource(Res.string.ytm_dislike),
+            label = stringResource(if (state.controllerState.isDisliked) Res.string.ytm_disliked else Res.string.ytm_dislike),
+            active = state.controllerState.isDisliked,
             onClick = { actions.onUIEvent(UIEvent.Dislike) },
         )
         val videoId = state.artworkQueue.getOrNull(state.currentOrderIndex)?.videoId
