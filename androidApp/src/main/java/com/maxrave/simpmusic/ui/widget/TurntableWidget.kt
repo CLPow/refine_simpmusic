@@ -316,22 +316,22 @@ private fun RecentStrip(
         modifier = GlanceModifier.fillMaxSize().padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Spacer(GlanceModifier.defaultWeight())
         repeat(5) { index ->
             val tile = recent.getOrNull(index)
             val art = tile?.artwork
             val base = GlanceModifier.size(tileSide).cornerRadius(16.dp)
-            if (tile != null && art != null) {
-                Image(
-                    provider = ImageProvider(art),
-                    contentDescription = tile.song.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = base.clickable(rippleOverride = R.drawable.no_ripple) { actions.onPlaySong(tile.song) },
-                )
-            } else {
-                Box(base.background(GlanceTheme.colors.widgetBackground)) {}
+            Box(GlanceModifier.defaultWeight(), contentAlignment = Alignment.Center) {
+                if (tile != null && art != null) {
+                    Image(
+                        provider = ImageProvider(art),
+                        contentDescription = tile.song.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = base.clickable(rippleOverride = R.drawable.no_ripple) { actions.onPlaySong(tile.song) },
+                    )
+                } else {
+                    Box(base.background(GlanceTheme.colors.widgetBackground)) {}
+                }
             }
-            Spacer(GlanceModifier.defaultWeight())
         }
     }
 }

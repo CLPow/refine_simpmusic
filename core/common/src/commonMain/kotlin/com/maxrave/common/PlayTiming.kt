@@ -27,7 +27,9 @@ class PlayTiming(
 
     private val current = AtomicReference<Play?>(null)
 
-    fun tap(videoId: String) = current.store(Play(videoId, clock.markNow()))
+    fun tap(videoId: String) {
+        current.store(Play(videoId, clock.markNow()))
+    }
 
     fun mark(
         videoId: String,

@@ -1,5 +1,6 @@
 package com.maxrave.data.db
 
+import com.maxrave.domain.data.entities.ListenDayEntity
 import DatabaseDao
 import androidx.room.AutoMigration
 import androidx.room.Database
@@ -30,9 +31,9 @@ import com.maxrave.domain.data.entities.YourYouTubePlaylistList
         NewFormatEntity::class, SongInfoEntity::class, SearchHistory::class, SongEntity::class, ArtistEntity::class,
         AlbumEntity::class, PlaylistEntity::class, LocalPlaylistEntity::class, LyricsEntity::class, QueueEntity::class,
         SetVideoIdEntity::class, PairSongLocalPlaylist::class, GoogleAccountEntity::class, YourYouTubePlaylistList::class,
-        PodcastsEntity::class, EpisodeEntity::class, RenditionPairEntity::class,
+        PodcastsEntity::class, EpisodeEntity::class, RenditionPairEntity::class, ListenDayEntity::class,
     ],
-    version = 32,
+    version = 33,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 2, to = 3), AutoMigration(
@@ -83,6 +84,7 @@ import com.maxrave.domain.data.entities.YourYouTubePlaylistList
         AutoMigration(29, 30),
         AutoMigration(30, 31, spec = AutoMigration30_31::class),
         AutoMigration(31, 32),
+        AutoMigration(32, 33),
     ],
 )
 @TypeConverters(Converters::class)

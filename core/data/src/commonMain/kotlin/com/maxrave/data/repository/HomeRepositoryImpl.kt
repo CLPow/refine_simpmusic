@@ -1,7 +1,5 @@
 package com.maxrave.data.repository
 
-import com.maxrave.kotlinytmusicscraper.models.YouTubeClient
-import com.maxrave.domain.data.model.home.RecapPage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
@@ -203,51 +201,6 @@ internal class HomeRepositoryImpl(
                 }
         }.flowOn(Dispatchers.IO)
 
-    override fun getRecap(
-        viewString: String,
-        songString: String,
-    ): Flow<Resource<RecapPage>> =
-        flow {
-            var failure: Throwable? = null
-            for (client in RECAP_CLIENTS) {
-                val page =
-                    youTube
-                        .recap(client)
-                        .mapCatching { response ->
-                            val sections =
-                                response.contents
-                                    ?.singleColumnBrowseResultsRenderer
-                                    ?.tabs
-                                    ?.firstOrNull()
-                                    ?.tabRenderer
-                                    ?.content
-                                    ?.sectionListRenderer
-                                    ?.contents
-                            RecapPage(
-                                title =
-                                    response.header
-                                        ?.musicHeaderRenderer
-                                        ?.title
-                                        ?.runs
-                                        ?.joinToString("") { it.text },
-                                shelves = parseMixedContent(sections, viewString, songString).filter { it.contents.isNotEmpty() },
-                            )
-                        }.onFailure { failure = it }
-                        .getOrNull()
-                if (page != null && page.shelves.isNotEmpty()) {
-                    emit(Resource.Success(page))
-                    return@flow
-                }
-                if (page != null) failure = null
-            }
-            val error = failure
-            if (error != null) {
-                emit(Resource.Error<RecapPage>(error.message ?: "Recap unavailable"))
-            } else {
-                emit(Resource.Success(RecapPage(null, emptyList())))
-            }
-        }.flowOn(Dispatchers.IO)
-
     override fun getHomeDataContinue(
         continueParam: String,
         viewString: String,
@@ -322,10 +275,3 @@ internal class HomeRepositoryImpl(
             ?.let { runCatching { moodJson.decodeFromString<Map<String, MoodArtwork>>(it) }.getOrNull() }
             .orEmpty()
 }
-
-private val RECAP_CLIENTS =
-    listOf(
-        YouTubeClient.ANDROID_MUSIC,
-        YouTubeClient.ANDROID_MUSIC.copy(clientVersion = "9.51.51"),
-        YouTubeClient.WEB_REMIX,
-    )

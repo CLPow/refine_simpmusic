@@ -1,5 +1,8 @@
 package com.maxrave.data.repository
 
+import com.maxrave.domain.extension.now
+import com.maxrave.domain.data.model.recap.buildRecap
+import com.maxrave.domain.data.model.recap.Recap
 import com.maxrave.domain.data.model.song.SongRating
 import com.maxrave.domain.data.model.queue.RadioChip
 import com.maxrave.data.parser.parseMixedContent
@@ -118,6 +121,7 @@ internal class SongRepositoryImpl(
     override suspend fun clearHistoryAndOrphanedSongs(): Int =
         withContext(Dispatchers.IO) {
             persistLiveQueueBeforeSweep()
+            localDataSource.clearListens()
             val artists = localDataSource.deleteUnfollowedArtists()
             val albums = localDataSource.deleteUnreferencedAlbums()
             val playlists = localDataSource.deleteUnreferencedPlaylists()
@@ -172,11 +176,6 @@ internal class SongRepositoryImpl(
         videoType: String,
         videoId: String,
     ): Flow<Int> = flow { emit(localDataSource.updateVideoTypeSongEntity(videoType, videoId)) }.flowOn(Dispatchers.IO)
-
-    override suspend fun updateListenCount(videoId: String) =
-        withContext(Dispatchers.IO) {
-            localDataSource.updateListenCount(videoId)
-        }
 
     override suspend fun resetTotalPlayTime(videoId: String) =
         withContext(Dispatchers.IO) {
@@ -477,6 +476,22 @@ internal class SongRepositoryImpl(
                     isDone = it.isDone,
                 )
             }
+
+    override suspend fun addListen(
+        videoId: String,
+        seconds: Int,
+        newPlay: Boolean,
+    ) = withContext(Dispatchers.IO) {
+        localDataSource.addListen(now().date.toEpochDays().toLong(), videoId, seconds, newPlay)
+    }
+
+    override suspend fun getRecap(days: LongRange?): Recap =
+        withContext(Dispatchers.IO) {
+            buildRecap(
+                listens = localDataSource.getListens(days),
+                days = localDataSource.getListenDays(days ?: 0L..Long.MAX_VALUE),
+            )
+        }
 
     override fun getYouTubeHistory(): Flow<Resource<List<Pair<String, List<Track>>>>> =
         flow {

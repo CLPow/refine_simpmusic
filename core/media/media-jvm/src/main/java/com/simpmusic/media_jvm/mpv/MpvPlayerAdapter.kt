@@ -999,6 +999,7 @@ class MpvPlayerAdapter(
         }
 
         currentLoadJob?.cancel()
+        if (shouldPlay) PlayTiming.shared.tap(videoId)
 
         currentLoadJob =
             coroutineScope.launch {

@@ -1,3 +1,4 @@
+import com.maxrave.domain.data.entities.SongPlays
 import com.maxrave.data.repository.withoutOneCopy
 import androidx.room.Dao
 import androidx.room.Insert
@@ -215,6 +216,67 @@ interface DatabaseDao {
 
     @Query("UPDATE song SET totalPlayTime = totalPlayTime + 1 WHERE videoId = :videoId")
     suspend fun updateTotalPlayTime(videoId: String)
+
+    @Query("INSERT OR IGNORE INTO listen_day (day, videoId, plays, seconds) VALUES (:day, :videoId, 0, 0)")
+    suspend fun openListenDay(
+        day: Long,
+        videoId: String,
+    )
+
+    @Query("UPDATE listen_day SET seconds = seconds + :seconds, plays = plays + :plays WHERE day = :day AND videoId = :videoId")
+    suspend fun countListen(
+        day: Long,
+        videoId: String,
+        seconds: Int,
+        plays: Int,
+    )
+
+    @Transaction
+    suspend fun addListen(
+        day: Long,
+        videoId: String,
+        seconds: Int,
+        newPlay: Boolean,
+    ) {
+        if (newPlay) updateTotalPlayTime(videoId)
+        openListenDay(day, videoId)
+        countListen(day, videoId, seconds, if (newPlay) 1 else 0)
+    }
+
+    @Query("SELECT DISTINCT day FROM listen_day WHERE day BETWEEN :fromDay AND :toDay ORDER BY day")
+    suspend fun getListenDays(
+        fromDay: Long,
+        toDay: Long,
+    ): List<Long>
+
+    @Query("DELETE FROM listen_day")
+    suspend fun clearListenDays()
+
+    @Query("UPDATE song SET totalPlayTime = 0 WHERE totalPlayTime > 0")
+    suspend fun clearPlayCounts()
+
+    @Transaction
+    suspend fun clearListens() {
+        clearListenDays()
+        clearPlayCounts()
+    }
+
+    @Query(
+        "SELECT song.*, song.totalPlayTime AS plays, " +
+            "COALESCE((SELECT SUM(d.seconds) FROM listen_day d WHERE d.videoId = song.videoId), 0) AS seconds " +
+            "FROM song WHERE totalPlayTime > 0",
+    )
+    suspend fun getAllListens(): List<SongPlays>
+
+    @Query(
+        "SELECT song.*, d.total AS plays, d.heard AS seconds FROM " +
+            "(SELECT videoId AS listened, SUM(plays) AS total, SUM(seconds) AS heard FROM listen_day " +
+            "WHERE day BETWEEN :fromDay AND :toDay GROUP BY videoId) d INNER JOIN song ON song.videoId = d.listened",
+    )
+    suspend fun getListensBetween(
+        fromDay: Long,
+        toDay: Long,
+    ): List<SongPlays>
 
     @Query("UPDATE song SET totalPlayTime = 0 WHERE videoId = :videoId")
     suspend fun resetTotalPlayTime(videoId: String)

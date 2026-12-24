@@ -1290,6 +1290,7 @@ internal class ExoPlayerAdapter(
         }
 
         currentLoadJob?.cancel()
+        if (shouldPlay) PlayTiming.shared.tap(videoId)
 
         currentLoadJob =
             coroutineScope.launch {
@@ -1330,6 +1331,7 @@ internal class ExoPlayerAdapter(
                     currentPlayer = player
 
                     setupPlayerListenerInternal(player)
+                    if (player.playbackState == Player.STATE_READY) PlayTiming.shared.ready(videoId)?.let { Logger.w("PlayTiming", it) }
 
                     forwardingPlayer.swapDelegate(player)
 

@@ -29,7 +29,6 @@ import com.maxrave.kotlinytmusicscraper.models.SongItem
 import com.maxrave.kotlinytmusicscraper.models.VideoItem
 import com.maxrave.kotlinytmusicscraper.models.WatchEndpoint
 import com.maxrave.kotlinytmusicscraper.models.YTItemType
-import com.maxrave.kotlinytmusicscraper.models.YouTubeClient
 import com.maxrave.kotlinytmusicscraper.models.YouTubeClient.Companion.WEB
 import com.maxrave.kotlinytmusicscraper.models.YouTubeClient.Companion.WEB_REMIX
 import com.maxrave.kotlinytmusicscraper.models.YouTubeClient.Companion.ANDROID_MUSIC
@@ -694,34 +693,6 @@ class YouTube {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Result.failure(e)
-        }
-
-    private val recapJson =
-        Json {
-            ignoreUnknownKeys = true
-            explicitNulls = false
-        }
-
-    suspend fun recap(client: YouTubeClient): Result<BrowseResponse> =
-        try {
-            val body =
-                ytMusic
-                    .browse(client, browseId = "FEmusic_listening_review", params = "ggMFkgECCAM%3D", setLogin = true)
-                    .bodyAsText()
-            val parts =
-                Regex("\"(\\w+(?:Renderer|Model))\"")
-                    .findAll(body)
-                    .map { it.groupValues[1] }
-                    .distinct()
-                    .take(30)
-                    .joinToString()
-            Logger.w("Recap", "${client.clientName} ${client.clientVersion}: ${body.length} chars, $parts")
-            Result.success(recapJson.decodeFromString<BrowseResponse>(body))
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Logger.w("Recap", "${client.clientName} ${client.clientVersion}: ${e::class.simpleName}")
             Result.failure(e)
         }
 

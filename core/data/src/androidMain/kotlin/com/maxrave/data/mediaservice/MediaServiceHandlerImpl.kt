@@ -1,6 +1,5 @@
 package com.maxrave.data.mediaservice
 
-import com.maxrave.common.PlayTiming
 import com.maxrave.domain.mediaservice.handler.playerErrorAction
 import com.maxrave.domain.mediaservice.handler.PREMIUM_ONLY_ERROR_CODE_NAME
 import com.maxrave.domain.mediaservice.handler.WIFI_ONLY_ERROR_CODE_NAME
@@ -191,7 +190,7 @@ internal class MediaServiceHandlerImpl(
 
     private var skipSilent = false
 
-    private val playbackReporter = PlaybackReporter(streamRepository, dataStoreManager, coroutineScope)
+    private val playbackReporter = PlaybackReporter(streamRepository, dataStoreManager, coroutineScope, songRepository::addListen)
 
     private val endlessQueueOn: StateFlow<Boolean> =
         dataStoreManager.endlessQueue
@@ -439,7 +438,6 @@ internal class MediaServiceHandlerImpl(
                         songRepository.updateSongInLibrary(now(), songEntity.videoId).singleOrNull().let {
                             Logger.w(TAG, "getDataOfNowPlayingState: $it")
                         }
-                        songRepository.updateListenCount(songEntity.videoId)
                         Logger.w(TAG, "getDataOfNowPlayingState: $songEntity")
                         Logger.w(TAG, "getDataOfNowPlayingState: $track")
                         _nowPlayingState.update {
@@ -1898,7 +1896,6 @@ internal class MediaServiceHandlerImpl(
             showToast(ToastType.ExplicitContent)
             return
         }
-        PlayTiming.shared.tap(track.videoId)
         songRepository.insertSong(track.toSongEntity()).singleOrNull()?.let {
             Logger.d(TAG, "Inserted song: ${track.title}")
         }

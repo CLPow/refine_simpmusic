@@ -140,7 +140,19 @@ internal class LocalDataSource(
         videoId: String,
     ) = databaseDao.updateVideoTypeSongEntity(videoType, videoId)
 
-    suspend fun updateListenCount(videoId: String) = databaseDao.updateTotalPlayTime(videoId)
+    suspend fun addListen(
+        day: Long,
+        videoId: String,
+        seconds: Int,
+        newPlay: Boolean,
+    ) = databaseDao.addListen(day, videoId, seconds, newPlay)
+
+    suspend fun clearListens() = databaseDao.clearListens()
+
+    suspend fun getListens(days: LongRange?) =
+        if (days == null) databaseDao.getAllListens() else databaseDao.getListensBetween(days.first, days.last)
+
+    suspend fun getListenDays(days: LongRange) = databaseDao.getListenDays(days.first, days.last)
 
     suspend fun resetTotalPlayTime(videoId: String) = databaseDao.resetTotalPlayTime(videoId)
 

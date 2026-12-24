@@ -1,5 +1,6 @@
 package com.maxrave.domain.repository
 
+import com.maxrave.domain.data.model.recap.Recap
 import com.maxrave.domain.data.model.song.SongRating
 import com.maxrave.domain.data.model.queue.RadioChip
 import com.maxrave.domain.data.model.home.HomeItem
@@ -62,8 +63,6 @@ interface SongRepository {
         videoId: String,
     ): Flow<Int>
 
-    suspend fun updateListenCount(videoId: String)
-
     suspend fun resetTotalPlayTime(videoId: String)
 
     suspend fun updateLikeStatus(
@@ -79,6 +78,14 @@ interface SongRepository {
     suspend fun updateDurationSeconds(
         durationSeconds: Int,
         videoId: String,
+    )
+
+    suspend fun getRecap(days: LongRange?): Recap
+
+    suspend fun addListen(
+        videoId: String,
+        seconds: Int,
+        newPlay: Boolean,
     )
 
     fun getMostPlayedSongs(): Flow<List<SongEntity>>

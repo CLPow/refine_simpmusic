@@ -32,8 +32,10 @@ class PlaybackReporter(
     private val streamRepository: StreamRepository,
     private val dataStoreManager: DataStoreManager,
     private val scope: CoroutineScope,
+    private val onHeard: suspend (videoId: String, seconds: Int, newPlay: Boolean) -> Unit,
 ) {
     private var job: Job? = null
+    private var heardJob: Job? = null
     private val pendingMutex = Mutex()
 
     fun start(
@@ -47,6 +49,8 @@ class PlaybackReporter(
         autoplay: Boolean = false,
         repeatMode: () -> Int? = { null },
     ) {
+        heardJob?.cancel()
+        heardJob = scope.launch { countHeard(videoId, isPlaying) }
         job?.cancel()
         job =
             scope.launch {
@@ -74,8 +78,44 @@ class PlaybackReporter(
     }
 
     fun stop() {
+        heardJob?.cancel()
+        heardJob = null
         job?.cancel()
         job = null
+    }
+
+    private suspend fun countHeard(
+        videoId: String,
+        isPlaying: () -> Boolean,
+    ) {
+        var heardMs = 0L
+        var counted = false
+
+        suspend fun save() {
+            val seconds = (heardMs / 1000).toInt()
+            if (seconds == 0) return
+            heardMs -= seconds * 1000L
+            try {
+                onHeard(videoId, seconds, !counted && seconds * 1000L >= SAVE_HEARD_MS)
+                if (seconds * 1000L >= SAVE_HEARD_MS) counted = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(TAG, "Listening time for $videoId was not saved: ${e.message}")
+            }
+        }
+        try {
+            var last = TimeSource.Monotonic.markNow()
+            while (scope.isActive) {
+                delay(OBSERVE_MS)
+                val elapsed = last.elapsedNow().inWholeMilliseconds
+                last = TimeSource.Monotonic.markNow()
+                if (isPlaying()) heardMs += elapsed.coerceAtMost(MAX_TICK_MS)
+                if (heardMs >= SAVE_HEARD_MS) save()
+            }
+        } finally {
+            withContext(NonCancellable) { save() }
+        }
     }
 
     private suspend fun enabled() = dataStoreManager.sendBackToGoogle.firstOrNull() == TRUE
@@ -342,6 +382,8 @@ class PlaybackReporter(
 
     private companion object {
         const val OBSERVE_MS = 1_000L
+        const val MAX_TICK_MS = 5_000L
+        const val SAVE_HEARD_MS = 15_000L
         const val RETRY_DELAY_MS = 3_000L
         const val END_MARGIN_MS = 1_000L
         const val ATR_AFTER_MS = 5_000L
