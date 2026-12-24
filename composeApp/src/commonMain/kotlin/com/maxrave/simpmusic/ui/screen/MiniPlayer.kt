@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic.ui.screen
 
+import androidx.compose.ui.platform.LocalDensity
 import com.maxrave.simpmusic.ui.component.RefineControlPlayingOn
 import com.maxrave.simpmusic.ui.component.RefineControlButton
 import com.maxrave.simpmusic.ui.icon.MoreVert
@@ -117,6 +118,7 @@ fun MiniPlayer(
 ) {
     val screenData by sharedViewModel.nowPlayingScreenData.collectAsStateWithLifecycle()
     val controllerState by sharedViewModel.controllerState.collectAsStateWithLifecycle()
+    val swipe = with(LocalDensity.current) { SWIPE.toPx() }
     var dragX by remember { mutableFloatStateOf(0f) }
     var dragY by remember { mutableFloatStateOf(0f) }
     val openLabel = stringResource(Res.string.ytm_open_player)
@@ -125,17 +127,17 @@ fun MiniPlayer(
         modifier
             .background(BarColor)
             .clickable(onClickLabel = openLabel, onClick = onClick)
-            .pointerInput(Unit) {
+            .pointerInput(swipe) {
                 var horizontal: Boolean? = null
                 detectDragGestures(
                     onDragStart = { horizontal = null },
                     onDragEnd = {
                         when {
-                            horizontal == true && dragX < -SWIPE_PX -> sharedViewModel.onUIEvent(UIEvent.Next)
+                            horizontal == true && dragX < -swipe -> sharedViewModel.onUIEvent(UIEvent.Next)
                             // Always the previous song, never a restart of this one.
-                            horizontal == true && dragX > SWIPE_PX -> sharedViewModel.onUIEvent(UIEvent.SkipToPrevious)
-                            horizontal == false && dragY < -SWIPE_PX / 2 -> onClick()
-                            horizontal == false && dragY > SWIPE_PX -> onClose()
+                            horizontal == true && dragX > swipe -> sharedViewModel.onUIEvent(UIEvent.SkipToPrevious)
+                            horizontal == false && dragY < -swipe / 2 -> onClick()
+                            horizontal == false && dragY > swipe -> onClose()
                         }
                         dragX = 0f
                         dragY = 0f
@@ -157,7 +159,7 @@ fun MiniPlayer(
                 .fillMaxWidth()
                 .graphicsLayer {
                     translationX = dragX * 0.6f
-                    alpha = 1f - (kotlin.math.abs(dragX) / (SWIPE_PX * 4)).coerceIn(0f, 0.6f)
+                    alpha = 1f - (kotlin.math.abs(dragX) / (swipe * 4)).coerceIn(0f, 0.6f)
                 }.padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -197,7 +199,7 @@ fun MiniPlayer(
     }
 }
 
-private const val SWIPE_PX = 120f
+private val SWIPE = 64.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

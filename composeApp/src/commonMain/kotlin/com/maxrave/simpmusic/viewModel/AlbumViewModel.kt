@@ -31,7 +31,7 @@ import org.koin.core.component.inject
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.album
 import simpmusic.composeapp.generated.resources.downloaded
-import simpmusic.composeapp.generated.resources.error
+import simpmusic.composeapp.generated.resources.error_occurred
 import simpmusic.composeapp.generated.resources.playlist_is_empty
 
 class AlbumViewModel(
@@ -101,7 +101,7 @@ class AlbumViewModel(
                             }
                             getAlbumFlow(browseId)
                         } else {
-                            makeToast(getString(Res.string.error) + ": Null data")
+                            makeToast(getString(Res.string.error_occurred))
                             _uiState.update {
                                 it.copy(
                                     loadState = LocalPlaylistState.PlaylistLoadState.Error,
@@ -139,7 +139,7 @@ class AlbumViewModel(
                                 }
                             } else {
                                 log("Error: ${res.message}", LogLevel.ERROR)
-                                makeToast(getString(Res.string.error) + ": ${res.message}")
+                                makeToast(getString(Res.string.error_occurred))
                                 _uiState.update {
                                     it.copy(
                                         loadState = LocalPlaylistState.PlaylistLoadState.Error,

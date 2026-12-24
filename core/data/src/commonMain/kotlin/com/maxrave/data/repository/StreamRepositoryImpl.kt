@@ -29,10 +29,13 @@ import com.maxrave.logger.Logger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import okio.IOException
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlin.random.Random
@@ -54,6 +57,8 @@ private val EXPIRE_PARAM = Regex("[?&]expire=(\\d+)")
 private const val UNKNOWN_EXPIRY_SECONDS = 60 * 60L
 
 private const val MAX_TRACKING_EXTRAS = 64
+
+internal fun Throwable.isConnectionFailure(): Boolean = generateSequence(this) { it.cause }.take(8).any { it is IOException }
 
 @OptIn(ExperimentalTime::class)
 internal fun secondsUntilExpiry(
@@ -103,6 +108,10 @@ internal class StreamRepositoryImpl(
     override fun getExtractSource(videoId: String): String? = youTube.getExtractSource(videoId)
 
     override fun isPremiumOnly(videoId: String): Boolean = youTube.isPremiumOnly(videoId)
+
+    private val connectionFailures = MutableStateFlow<Set<String>>(emptySet())
+
+    override fun failedOnConnection(videoId: String): Boolean = videoId in connectionFailures.value
 
     override suspend fun getPlaybackTracking(videoId: String): PlaybackTracking? =
         withContext(Dispatchers.IO) {
@@ -269,6 +278,7 @@ internal class StreamRepositoryImpl(
                     preferredAudioLanguage = dataStoreManager.preferredAudioLanguage.first(),
                 )
                 .onSuccess { data ->
+                    connectionFailures.update { it - videoId }
                     val response = data.second
                     if (data.third == MediaType.Song) {
                         Logger.w(
@@ -426,6 +436,8 @@ internal class StreamRepositoryImpl(
                 }.onFailure {
                     it.printStackTrace()
                     Logger.e("Stream", "Error: ${it.message}")
+                    val lostConnection = it.isConnectionFailure()
+                    connectionFailures.update { ids -> if (lostConnection) ids + videoId else ids - videoId }
                     emit(null)
                 }
         }.flowOn(Dispatchers.IO)

@@ -274,6 +274,15 @@ fun HomeScreen(
                         ) { navController.navigate(LoginDestination) }
                     }
                 }
+                if (offline && !loading && homeData.isNotEmpty()) {
+                    item(key = "offline") {
+                        HomeNotice(
+                            title = stringResource(Res.string.ytm_offline_title),
+                            body = stringResource(Res.string.ytm_offline_body),
+                            action = stringResource(Res.string.ytm_go_to_downloads),
+                        ) { navController.navigate(LibraryDynamicPlaylistDestination(type = "downloaded")) }
+                    }
+                }
                 if (homeData.isEmpty()) {
                     item(key = "state") {
                         Box(Modifier.fillMaxWidth().padding(top = if ((offline && !loading) || failed) 96.dp else 8.dp), contentAlignment = Alignment.Center) {

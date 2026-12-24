@@ -120,4 +120,6 @@ interface StreamRepository {
     fun getExtractSource(videoId: String): String?
 
     fun isPremiumOnly(videoId: String): Boolean
+
+    fun failedOnConnection(videoId: String): Boolean
 }

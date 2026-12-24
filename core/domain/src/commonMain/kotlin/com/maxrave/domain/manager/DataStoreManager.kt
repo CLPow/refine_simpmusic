@@ -43,7 +43,6 @@ interface DataStoreManager {
 
     val skipSilent: Flow<String>
 
-    val saveStateOfPlayback: Flow<String>
 
     val shuffleKey: Flow<String>
     val repeatKey: Flow<String>

@@ -23,3 +23,8 @@ fun appendToShuffleOrder(
     previousSize: Int,
     newSize: Int,
 ): List<Int> = if (order.size == previousSize && newSize >= previousSize) order + (previousSize until newSize) else order
+
+fun removeFromShuffleOrder(
+    order: List<Int>,
+    removed: Int,
+): List<Int> = order.filter { it != removed }.map { if (it > removed) it - 1 else it }

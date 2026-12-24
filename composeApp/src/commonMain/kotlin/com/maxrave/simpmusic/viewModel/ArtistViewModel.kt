@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import simpmusic.composeapp.generated.resources.Res
+import simpmusic.composeapp.generated.resources.ytm_radio_failed
 import simpmusic.composeapp.generated.resources.radio
 import simpmusic.composeapp.generated.resources.shuffle
 import simpmusic.composeapp.generated.resources.sync_follow_failed
@@ -189,7 +190,7 @@ class ArtistViewModel(
                     }
 
                     else -> {
-                        makeToast(res.message)
+                        makeToast(getString(Res.string.ytm_radio_failed))
                     }
                 }
             }
@@ -220,7 +221,7 @@ class ArtistViewModel(
                     }
 
                     else -> {
-                        makeToast(res.message)
+                        makeToast(getString(Res.string.ytm_radio_failed))
                     }
                 }
             }

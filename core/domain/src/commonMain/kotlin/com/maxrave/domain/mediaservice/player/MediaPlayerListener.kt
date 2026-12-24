@@ -12,6 +12,8 @@ interface MediaPlayerListener {
 
     fun onPlaybackConfirmed() {}
 
+    fun onPlaybackStopRequested() {}
+
     fun onSeeked(positionMs: Long) {}
 
     fun onMediaItemTransition(

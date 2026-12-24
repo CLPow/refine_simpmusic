@@ -49,6 +49,8 @@ import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.auto_created_by_youtube_music
 import simpmusic.composeapp.generated.resources.downloading
 import simpmusic.composeapp.generated.resources.error
+import simpmusic.composeapp.generated.resources.error_occurred
+import simpmusic.composeapp.generated.resources.ytm_radio_failed
 import simpmusic.composeapp.generated.resources.playlist
 import simpmusic.composeapp.generated.resources.playlist_is_empty
 import simpmusic.composeapp.generated.resources.radio
@@ -519,7 +521,7 @@ class PlaylistViewModel(
 
                                 else -> {
                                     makeToast(
-                                        res.message ?: getString(Res.string.error),
+                                        getString(Res.string.ytm_radio_failed),
                                     )
                                 }
                             }
@@ -561,7 +563,7 @@ class PlaylistViewModel(
 
                                 else -> {
                                     makeToast(
-                                        res.message ?: getString(Res.string.error),
+                                        getString(Res.string.ytm_radio_failed),
                                     )
                                 }
                             }
@@ -666,7 +668,7 @@ class PlaylistViewModel(
                         }
 
                         is Resource.Error -> {
-                            makeToast(it.message ?: getString(Res.string.error))
+                            makeToast(getString(Res.string.error_occurred))
                         }
                     }
                 }

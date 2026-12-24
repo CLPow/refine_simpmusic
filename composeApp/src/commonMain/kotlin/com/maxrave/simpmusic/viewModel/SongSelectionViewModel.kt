@@ -178,11 +178,14 @@ class SongSelectionViewModel(
                 makeToast(getString(Res.string.error_occurred))
                 return@launch
             }
-            songs.forEach { song ->
+            val byId = songs.associateBy { it.videoId }
+            localPlaylistRepository.getPlaylistRows(playlistId).forEach { row ->
+                val song = byId[row.songId] ?: return@forEach
                 localPlaylistRepository
                     .removeTrackFromLocalPlaylist(
                         id = playlistId,
                         song = song,
+                        pairId = row.id,
                         successMessage = getString(Res.string.delete_song_from_playlist),
                         updatedYtMessage = getString(Res.string.removed_from_YouTube_playlist),
                         errorMessage = getString(Res.string.error_occurred),

@@ -312,11 +312,11 @@ internal class RoutingMediaPlayerHandler(
         control.send(RemoteCommand.PlayQueue(queue, track, type, index, shuffle))
     }
 
-    override fun shufflePlaylist(randomTrackIndex: Int) {
+    override fun shufflePlaylist(firstRowId: Int) {
         startingSomethingNew()
-        if (!isRemote) return local.shufflePlaylist(randomTrackIndex)
+        if (!isRemote) return local.shufflePlaylist(firstRowId)
         val queue = pendingQueue ?: return
-        val track = queue.firstPlayedTrack ?: queue.listTracks.getOrNull(randomTrackIndex) ?: return
+        val track = queue.firstPlayedTrack ?: queue.listTracks.firstOrNull() ?: return
         val index = queue.listTracks.indexOfFirst { it.videoId == track.videoId }.takeIf { it >= 0 }
         playOnRemote(track, PLAYLIST_CLICK, index, shuffle = true)
     }

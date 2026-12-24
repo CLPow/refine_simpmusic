@@ -9,6 +9,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.time.Clock
+import kotlin.time.ExperimentalTime
 
 private const val TAG = "NetworkResume"
 
@@ -18,39 +20,42 @@ private const val MAX_WAIT_MS = 30 * 60 * 1000L
 
 private val ONLINE_RETRY_DELAYS_MS = longArrayOf(5_000L, 15_000L, 45_000L)
 
+@OptIn(ExperimentalTime::class)
 class NetworkResumeWatcher(
     private val scope: CoroutineScope,
+    private val isOnline: suspend () -> Boolean = { withContext(Dispatchers.IO) { hasValidatedInternet() } },
+    private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val canResume: () -> Boolean = { true },
     private val resume: () -> Unit,
 ) {
     private var job: Job? = null
     private var onlineRetries = 0
+    private var firstFailureAt: Long? = null
 
     fun arm() {
         job?.cancel()
+        val startedAt = nowMs()
+        val deadline = (firstFailureAt ?: startedAt.also { firstFailureAt = it }) + MAX_WAIT_MS
         job =
             scope.launch {
-                var waited = 0L
                 var seenOffline = false
-                while (waited < MAX_WAIT_MS) {
+                while (true) {
                     delay(POLL_MS)
-                    waited += POLL_MS
-                    val online = withContext(Dispatchers.IO) { hasValidatedInternet() }
-                    if (!online) {
+                    val now = nowMs()
+                    if (now >= deadline) return@launch
+                    if (!isOnline()) {
                         seenOffline = true
                         continue
                     }
-                    if (seenOffline) {
-                        Logger.w(TAG, "Connection is back after ${waited / 1000}s; resuming")
-                        resume()
-                        return@launch
-                    }
-                    val retryDelay = ONLINE_RETRY_DELAYS_MS.getOrNull(onlineRetries) ?: return@launch
-                    if (waited >= retryDelay) {
+                    if (!canResume()) continue
+                    if (!seenOffline) {
+                        val retryDelay = ONLINE_RETRY_DELAYS_MS.getOrNull(onlineRetries) ?: continue
+                        if (now - startedAt < retryDelay) continue
                         onlineRetries++
-                        Logger.w(TAG, "Still online after a network error; retry $onlineRetries")
-                        resume()
-                        return@launch
                     }
+                    Logger.w(TAG, "Resuming ${(now - startedAt) / 1000}s after a network error (was offline: $seenOffline)")
+                    resume()
+                    return@launch
                 }
             }
     }
@@ -59,5 +64,6 @@ class NetworkResumeWatcher(
         job?.cancel()
         job = null
         onlineRetries = 0
+        firstFailureAt = null
     }
 }

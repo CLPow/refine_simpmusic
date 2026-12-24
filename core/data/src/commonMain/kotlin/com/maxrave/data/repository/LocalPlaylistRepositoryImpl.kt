@@ -150,16 +150,20 @@ internal class LocalPlaylistRepositoryImpl(
         }
     }
 
-    override suspend fun getFullPlaylistTracks(id: Long): List<SongEntity> {
+    override suspend fun getFullPlaylistTracks(
+        id: Long,
+        filterState: FilterState,
+    ): List<SongEntity> {
         val playlist = localDataSource.getLocalPlaylist(id) ?: return emptyList()
         Logger.d(TAG, "getFullPlaylistTracks: $playlist")
+        val pagedBy = if (filterState == FilterState.Title) FilterState.Title else FilterState.CustomOrder
         val tracks = mutableListOf<SongEntity>()
         var currentPage = 0
         while (true) {
             val pairs =
                 localDataSource.getPlaylistPairSongByOffset(
                     playlistId = id,
-                    filterState = FilterState.CustomOrder,
+                    filterState = pagedBy,
                     offset = currentPage,
                 )
             if (pairs.isNullOrEmpty()) {
@@ -178,12 +182,7 @@ internal class LocalPlaylistRepositoryImpl(
             tracks.addAll(sorted)
             currentPage++
         }
-        return tracks
-    }
-
-    override suspend fun getListTrackVideoId(id: Long): List<String> {
-        val playlist = localDataSource.getLocalPlaylist(id)
-        return playlist?.tracks ?: emptyList()
+        return if (filterState == FilterState.NewerFirst) tracks.reversed() else tracks
     }
 
     override fun insertLocalPlaylist(
@@ -226,11 +225,13 @@ internal class LocalPlaylistRepositoryImpl(
                         .onSuccess {
                             emit(LocalResource.Success(updatedYtMessage))
                         }.onFailure {
-                            emit(LocalResource.Error<String>(it.message ?: errorMessage))
+                            Logger.e(TAG, "Renaming on YouTube failed: ${it.message}")
+                            emit(LocalResource.Error<String>(errorMessage))
                         }
                 }
             }.onFailure {
-                emit(LocalResource.Error<String>(it.message ?: errorMessage))
+                Logger.e(TAG, "Renaming failed: ${it.message}")
+                emit(LocalResource.Error<String>(errorMessage))
             }
         }.flowOn(Dispatchers.IO)
 
@@ -378,12 +379,14 @@ internal class LocalPlaylistRepositoryImpl(
                     Logger.d(TAG, "syncLocalPlaylistToYouTubePlaylist: $ytId")
                     emit(LocalResource.Success(ytId))
                 }.onFailure {
-                    emit(LocalResource.Error(it.message ?: errorMessage))
+                    Logger.e(TAG, "Syncing failed: ${it.message}")
+                    emit(LocalResource.Error(errorMessage))
                 }
         } else {
             val e = res.exceptionOrNull()
             e?.printStackTrace()
-            emit(LocalResource.Error(e?.message ?: errorMessage))
+            Logger.e(TAG, "Creating the YouTube playlist failed: ${e?.message}")
+            emit(LocalResource.Error(errorMessage))
         }
     }
 
@@ -517,10 +520,12 @@ internal class LocalPlaylistRepositoryImpl(
                             }
                             emit(LocalResource.Success(updatedYtMessage))
                         } else {
-                            emit(LocalResource.Error<String>("$errorMessage: Empty playlistEditResults"))
+                            Logger.e(TAG, "Adding on YouTube failed: empty playlistEditResults")
+                            emit(LocalResource.Error<String>(errorMessage))
                         }
                     }.onFailure {
-                        emit(LocalResource.Error<String>("$errorMessage: ${it.message}"))
+                        Logger.e(TAG, "Adding on YouTube failed: ${it.message}")
+                        emit(LocalResource.Error<String>(errorMessage))
                     }
             }
         }.flowOn(Dispatchers.IO)
@@ -528,6 +533,7 @@ internal class LocalPlaylistRepositoryImpl(
     override fun removeTrackFromLocalPlaylist(
         id: Long,
         song: SongEntity,
+        pairId: Int,
         successMessage: String,
         updatedYtMessage: String,
         errorMessage: String,
@@ -535,31 +541,82 @@ internal class LocalPlaylistRepositoryImpl(
         flow {
             emit(LocalResource.Loading())
             val localPlaylist = localDataSource.getLocalPlaylist(id) ?: return@flow
-            val nextTracks = localPlaylist.tracks?.toMutableList() ?: mutableListOf()
-            nextTracks.remove(song.videoId)
-            localDataSource.updateLocalPlaylistTracks(nextTracks, id)
-            localDataSource.deletePairSongLocalPlaylist(id, song.videoId)
-            emit(LocalResource.Success(successMessage))
             val ytPlaylistId = localPlaylist.youtubePlaylistId
-            if (ytPlaylistId != null) {
-                val entry = findSetVideoId(song.videoId, ytPlaylistId)
-                val setVideoId = entry?.setVideoId
-                if (entry != null && setVideoId != null) {
-                    youTube
-                        .removeItemYouTubePlaylist(ytPlaylistId, song.videoId, setVideoId)
-                        .onSuccess {
-                            if (entry.youtubePlaylistId.isNotEmpty()) {
-                                localDataSource.deleteSetVideoId(entry.videoId, entry.youtubePlaylistId)
-                            }
-                            emit(LocalResource.Success(successMessage))
-                        }.onFailure {
-                            emit(LocalResource.Error<String>("$errorMessage: ${it.message}"))
-                        }
+            val copyRank =
+                if (ytPlaylistId != null) {
+                    localDataSource
+                        .getAllPlaylistPairSongByPosition(id)
+                        .filter { it.songId == song.videoId }
+                        .sortedWith(compareBy({ it.position }, { it.id }))
+                        .takeIf { it.size > 1 }
+                        ?.indexOfFirst { it.id == pairId }
+                        ?.takeIf { it >= 0 }
                 } else {
-                    emit(LocalResource.Error<String>("$errorMessage: SetVideoId is null"))
+                    null
                 }
+            if (!localDataSource.removePairSongFromLocalPlaylist(id, song.videoId, pairId)) {
+                emit(LocalResource.Error<String>(errorMessage))
+                return@flow
+            }
+            emit(LocalResource.Success(successMessage))
+            if (ytPlaylistId == null) return@flow
+            if (copyRank != null) {
+                removeCopyFromYouTube(ytPlaylistId, song.videoId, copyRank)
+                    .onSuccess { emit(LocalResource.Success(successMessage)) }
+                    .onFailure {
+                        Logger.e(TAG, "Removing a copy of ${song.videoId} on YouTube failed: ${it.message}")
+                        emit(LocalResource.Error<String>(errorMessage))
+                    }
+                return@flow
+            }
+            val entry = findSetVideoId(song.videoId, ytPlaylistId)
+            val setVideoId = entry?.setVideoId
+            if (entry != null && setVideoId != null) {
+                youTube
+                    .removeItemYouTubePlaylist(ytPlaylistId, song.videoId, setVideoId)
+                    .onSuccess {
+                        if (entry.youtubePlaylistId.isNotEmpty()) {
+                            localDataSource.deleteSetVideoId(entry.videoId, entry.youtubePlaylistId)
+                        }
+                        emit(LocalResource.Success(successMessage))
+                    }.onFailure {
+                        Logger.e(TAG, "Removing ${song.videoId} on YouTube failed: ${it.message}")
+                        emit(LocalResource.Error<String>(errorMessage))
+                    }
+            } else {
+                Logger.e(TAG, "No setVideoId for ${song.videoId}")
+                emit(LocalResource.Error<String>(errorMessage))
             }
         }.flowOn(Dispatchers.IO)
+
+    private suspend fun removeCopyFromYouTube(
+        ytPlaylistId: String,
+        videoId: String,
+        rank: Int,
+    ): Result<Unit> =
+        runCatching {
+            val copies =
+                youTube
+                    .getYouTubePlaylistFullTracksWithSetVideoId(ytPlaylistId)
+                    .getOrThrow()
+                    .filter { it.first.id == videoId }
+                    .map { it.second }
+            val target = copies.getOrNull(rank) ?: copies.lastOrNull() ?: error("not in the YouTube playlist")
+            youTube.removeItemYouTubePlaylist(ytPlaylistId, videoId, target).getOrThrow()
+            val stored = findSetVideoId(videoId, ytPlaylistId)
+            val left = copies.toMutableList().apply { remove(target) }
+            if (left.isNotEmpty()) {
+                localDataSource.insertSetVideoId(
+                    SetVideoIdEntity(
+                        videoId = videoId,
+                        setVideoId = left.first(),
+                        youtubePlaylistId = stored?.youtubePlaylistId?.takeIf { it.isNotEmpty() } ?: ytPlaylistId.removePrefix("VL"),
+                    ),
+                )
+            } else if (stored != null && stored.youtubePlaylistId.isNotEmpty()) {
+                localDataSource.deleteSetVideoId(videoId, stored.youtubePlaylistId)
+            }
+        }
 
     private suspend fun findSetVideoId(
         videoId: String,
@@ -764,13 +821,16 @@ internal class LocalPlaylistRepositoryImpl(
             localDataSource.insertPairSongLocalPlaylist(pairSongLocalPlaylist)
         }
 
-    override fun getPlaylistPairSongByListPosition(
+    override fun getPlaylistPairSongByRowIds(
         playlistId: Long,
-        listPosition: List<Int>,
+        rowIds: List<Int>,
     ): Flow<List<PairSongLocalPlaylist>?> =
         flow {
-            emit(localDataSource.getPlaylistPairSongByListPosition(playlistId, listPosition))
+            emit(localDataSource.getPlaylistPairSongByRowIds(playlistId, rowIds).inRowOrder(rowIds))
         }.flowOn(Dispatchers.IO)
+
+    override suspend fun getPlaylistRows(playlistId: Long): List<PairSongLocalPlaylist> =
+        withContext(Dispatchers.IO) { localDataSource.getAllPlaylistPairSongByPosition(playlistId) }
 
     override fun getPlaylistPairSongByOffset(
         playlistId: Long,
@@ -867,7 +927,7 @@ internal class LocalPlaylistRepositoryImpl(
                     Logger.d(TAG, "moveItemInSyncedPlaylist: YouTube API success, status=$it")
                 }.onFailure { e ->
                     Logger.e(TAG, "moveItemInSyncedPlaylist: YouTube API failed: ${e.message}")
-                    emit(LocalResource.Error("Failed to reorder on YouTube: ${e.message}"))
+                    emit(LocalResource.Error("Couldn't reorder this playlist on YouTube"))
                     return@flow
                 }
 

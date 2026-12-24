@@ -315,32 +315,29 @@ class JvmMediaPlayerHandlerImpl(
         getFormatJob = Job()
         skipSilent = runBlocking { dataStoreManager.skipSilent.first() == TRUE }
         _nowPlaying.value = player.currentMediaItem
-        if (runBlocking { dataStoreManager.saveStateOfPlayback.first() } == TRUE) {
-            Logger.d(TAG, "SaveStateOfPlayback TRUE")
-            val shuffleKey = runBlocking { dataStoreManager.shuffleKey.first() }
-            val repeatKey = runBlocking { dataStoreManager.repeatKey.first() }
-            Logger.d(TAG, "Shuffle: $shuffleKey")
-            Logger.d(TAG, "Repeat: $repeatKey")
-            val restoredShuffle = shuffleKey == TRUE
-            val restoredRepeatMode =
-                when (repeatKey) {
-                    DataStoreManager.REPEAT_ONE -> PlayerConstants.REPEAT_MODE_ONE
-                    DataStoreManager.REPEAT_ALL -> PlayerConstants.REPEAT_MODE_ALL
-                    else -> PlayerConstants.REPEAT_MODE_OFF
-                }
-            player.shuffleModeEnabled = restoredShuffle
-            player.repeatMode = restoredRepeatMode
-            _controlState.value =
-                _controlState.value.copy(
-                    isShuffle = restoredShuffle,
-                    repeatState =
-                        when (restoredRepeatMode) {
-                            PlayerConstants.REPEAT_MODE_ONE -> RepeatState.One
-                            PlayerConstants.REPEAT_MODE_ALL -> RepeatState.All
-                            else -> RepeatState.None
-                        },
-                )
-        }
+        val shuffleKey = runBlocking { dataStoreManager.shuffleKey.first() }
+        val repeatKey = runBlocking { dataStoreManager.repeatKey.first() }
+        Logger.d(TAG, "Shuffle: $shuffleKey")
+        Logger.d(TAG, "Repeat: $repeatKey")
+        val restoredShuffle = shuffleKey == TRUE
+        val restoredRepeatMode =
+            when (repeatKey) {
+                DataStoreManager.REPEAT_ONE -> PlayerConstants.REPEAT_MODE_ONE
+                DataStoreManager.REPEAT_ALL -> PlayerConstants.REPEAT_MODE_ALL
+                else -> PlayerConstants.REPEAT_MODE_OFF
+            }
+        player.shuffleModeEnabled = restoredShuffle
+        player.repeatMode = restoredRepeatMode
+        _controlState.value =
+            _controlState.value.copy(
+                isShuffle = restoredShuffle,
+                repeatState =
+                    when (restoredRepeatMode) {
+                        PlayerConstants.REPEAT_MODE_ONE -> RepeatState.One
+                        PlayerConstants.REPEAT_MODE_ALL -> RepeatState.All
+                        else -> RepeatState.None
+                    },
+            )
         player.volume = runBlocking { dataStoreManager.playerVolume.first() }
         mayBeRestoreQueue()
         nypc?.setListener(
@@ -738,7 +735,10 @@ class JvmMediaPlayerHandlerImpl(
     }
 
     override suspend fun onPlayerEvent(playerEvent: PlayerEvent) {
-        if (playerEvent !is PlayerEvent.UpdateVolume) networkResume.disarm()
+        when (playerEvent) {
+            is PlayerEvent.UpdateVolume, PlayerEvent.Shuffle, PlayerEvent.Repeat, PlayerEvent.ToggleLike -> {}
+            else -> networkResume.disarm()
+        }
         when (playerEvent) {
             is PlayerEvent.UpdateVolume -> {
                 Logger.w(TAG, "onPlayerEvent: UpdateVolume ${playerEvent.newVolume}")
@@ -1029,9 +1029,15 @@ class JvmMediaPlayerHandlerImpl(
     override fun addMediaItem(
         mediaItem: GenericMediaItem,
         playWhenReady: Boolean,
+    ) = startWith(mediaItem, playWhenReady, 0L)
+
+    private fun startWith(
+        mediaItem: GenericMediaItem,
+        playWhenReady: Boolean,
+        positionMs: Long,
     ) {
         player.clearMediaItems()
-        player.setMediaItem(mediaItem)
+        player.setMediaItem(mediaItem, positionMs)
         player.prepare()
         player.playWhenReady = playWhenReady
     }
@@ -1079,7 +1085,7 @@ class JvmMediaPlayerHandlerImpl(
         }
     }
 
-    override fun shufflePlaylist(randomTrackIndex: Int) {
+    override fun shufflePlaylist(firstRowId: Int) {
         val playlistId = _queueData.value.data.playlistId ?: return
         val firstPlayedTrack = _queueData.value.data.firstPlayedTrack ?: return
         coroutineScope.launch {
@@ -1093,26 +1099,21 @@ class JvmMediaPlayerHandlerImpl(
                 }
                 addMediaItem(firstPlayedTrack.toGenericMediaItem(), playWhenReady = true)
                 val longId = playlistId.replace(LOCAL_PLAYLIST_ID, "").toLong()
-                val localPlaylist = localPlaylistRepository.getLocalPlaylist(longId).lastOrNull()?.data
-                if (localPlaylist != null) {
-                    Logger.w(TAG, "shufflePlaylist: Local playlist track size ${localPlaylist.tracks?.size}")
-                    val trackCount = localPlaylist.tracks?.size ?: return@launch
-                    val listPosition =
-                        (0 until trackCount).toMutableList().apply {
-                            remove(randomTrackIndex)
-                        }
-                    if (listPosition.isEmpty()) return@launch
-                    listPosition.shuffle()
-                    _queueData.update {
-                        it.copy(
-                            data =
-                                it.data.copy(
-                                    continuation = "SHUFFLE0_${fromListIntToString(listPosition)}",
-                                ),
-                        )
-                    }
-                    loadMore()
+                val rowIds =
+                    localPlaylistRepository
+                        .getPlaylistRows(longId)
+                        .map { it.id }
+                        .filter { it != firstRowId }
+                        .shuffled()
+                _queueData.update {
+                    it.copy(
+                        data =
+                            it.data.copy(
+                                continuation = if (rowIds.isEmpty()) null else "SHUFFLE0_${fromListIntToString(rowIds)}",
+                            ),
+                    )
                 }
+                loadMore()
             }
         }
     }
@@ -1142,12 +1143,12 @@ class JvmMediaPlayerHandlerImpl(
                         val regex = Regex("(?<=SHUFFLE)\\d+(?=_)")
                         var offset = regex.find(continuation)?.value?.toInt() ?: return@launch
                         val posString = continuation.removePrefix("SHUFFLE${offset}_")
-                        val listPosition = fromStringToListInt(posString) ?: return@launch
-                        val theLastLoad = 50 * (offset + 1) >= listPosition.size
+                        val rowIds = fromStringToListInt(posString) ?: return@launch
+                        val theLastLoad = 50 * (offset + 1) >= rowIds.size
                         localPlaylistRepository
-                            .getPlaylistPairSongByListPosition(
+                            .getPlaylistPairSongByRowIds(
                                 longId,
-                                listPosition.subList(50 * offset, if (theLastLoad) listPosition.size else 50 * (offset + 1)),
+                                rowIds.subList(50 * offset, if (theLastLoad) rowIds.size else 50 * (offset + 1)),
                             ).singleOrNull()
                             ?.let { pair ->
                                 Logger.w("Check loadMore response", pair.size.toString())
@@ -1634,13 +1635,13 @@ class JvmMediaPlayerHandlerImpl(
             )
         }
         val current = if (index != null) tempQueue.getOrNull(index) else null
-        chunkedList.forEach { list ->
+        chunkedList.forEachIndexed { chunk, list ->
             val catalogMetadata: ArrayList<Track> = arrayListOf()
             Logger.w("SimpleMediaServiceHandler", "Catalog size: ${tempQueue.size}")
             Logger.w("SimpleMediaServiceHandler", "Skip index: $index")
             for (i in list.indices) {
                 val track = list[i]
-                if (track == current) continue
+                if (chunk * 100 + i == index) continue
                 var thumbUrl =
                     track.thumbnails?.lastOrNull()?.url
                         ?: "https://i.ytimg.com/vi/${track.videoId}/maxresdefault.jpg"
@@ -1980,6 +1981,22 @@ class JvmMediaPlayerHandlerImpl(
 
     override fun getProgress(): Long = player.currentPosition
 
+    private fun inPlaylistOrder(tracks: List<Track>): List<Track> {
+        if (!player.shuffleModeEnabled || tracks.size != player.mediaItemCount) return tracks
+        val original = arrayOfNulls<Track>(tracks.size)
+        try {
+            tracks.forEachIndexed { shuffled, track ->
+                val index = player.getUnshuffledIndex(shuffled)
+                if (index !in original.indices || original[index] != null) return tracks
+                if (player.getMediaItemAt(index)?.mediaId?.removePrefix(MERGING_DATA_TYPE.VIDEO) != track.videoId) return tracks
+                original[index] = track
+            }
+        } catch (e: IndexOutOfBoundsException) {
+            return tracks
+        }
+        return original.filterNotNull()
+    }
+
     override fun mayBeSaveRecentSong(runBlocking: Boolean) {
         val unit =
             suspend {
@@ -1999,7 +2016,7 @@ class JvmMediaPlayerHandlerImpl(
                     )
                     val temp: ArrayList<Track> = ArrayList()
                     temp.clear()
-                    temp.addAll(_queueData.value.data.listTracks)
+                    temp.addAll(inPlaylistOrder(_queueData.value.data.listTracks))
                     Logger.w("Check recover queue", temp.toString())
                     songRepository.recoverQueue(
                         temp,
@@ -2022,13 +2039,11 @@ class JvmMediaPlayerHandlerImpl(
     }
 
     override fun mayBeSavePlaybackState() {
-        if (runBlocking { dataStoreManager.saveStateOfPlayback.first() } == TRUE) {
-            runBlocking {
-                dataStoreManager.recoverShuffleAndRepeatKey(
-                    player.shuffleModeEnabled,
-                    player.repeatMode,
-                )
-            }
+        runBlocking {
+            dataStoreManager.recoverShuffleAndRepeatKey(
+                player.shuffleModeEnabled,
+                player.repeatMode,
+            )
         }
     }
 
@@ -2077,10 +2092,9 @@ class JvmMediaPlayerHandlerImpl(
                     continuation = null,
                 ),
             )
-            addMediaItem(currentPlayingTrack.toGenericMediaItem(), playWhenReady = playWhenReady)
+            startWith(currentPlayingTrack.toGenericMediaItem(), playWhenReady, savedPosition)
             loadPlaylistOrAlbum(index = index)
             loadJob?.join()
-            player.seekTo(index, savedPosition)
             _simpleMediaState.value = SimpleMediaState.Progress(savedPosition)
             true
         }
@@ -2096,15 +2110,13 @@ class JvmMediaPlayerHandlerImpl(
             songRepository.insertSong(current.toSongEntity()).lastOrNull()
             current.durationSeconds?.let { songRepository.updateDurationSeconds(it, current.videoId) }
             setQueueData(snapshot.queue.copy(listTracks = ArrayList(tracks), firstPlayedTrack = current))
-            addMediaItem(current.toGenericMediaItem(), playWhenReady = snapshot.playWhenReady)
-            if (snapshot.positionMs > 0L) player.seekTo(0, snapshot.positionMs)
+            startWith(current.toGenericMediaItem(), snapshot.playWhenReady, snapshot.positionMs)
             loadPlaylistOrAlbum(index = index)
             loadJob?.join()
             snapshot.queue.autoplayStartIndex?.let { start ->
                 _queueData.update { it.copy(data = it.data.copy(autoplayStartIndex = start)) }
             }
             if (!snapshot.playWhenReady) {
-                player.seekTo(index, snapshot.positionMs)
                 _simpleMediaState.value = SimpleMediaState.Progress(snapshot.positionMs)
             }
             true

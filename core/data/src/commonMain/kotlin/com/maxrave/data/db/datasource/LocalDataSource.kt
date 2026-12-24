@@ -373,10 +373,10 @@ internal class LocalDataSource(
         localPlaylistId: Long,
     ) = databaseDao.getPlaylistPairOfSong(videoId, localPlaylistId)
 
-    suspend fun getPlaylistPairSongByListPosition(
+    suspend fun getPlaylistPairSongByRowIds(
         playlistId: Long,
-        listPosition: List<Int>,
-    ) = databaseDao.getPlaylistPairSongByListPosition(playlistId, listPosition)
+        rowIds: List<Int>,
+    ) = databaseDao.getPlaylistPairSongByRowIds(playlistId, rowIds)
 
     suspend fun searchPlaylistPairSong(
         playlistId: Long,
@@ -435,10 +435,11 @@ internal class LocalDataSource(
     suspend fun getAllPlaylistPairSongByPosition(playlistId: Long) =
         databaseDao.getAllPlaylistPairSongByPosition(playlistId)
 
-    suspend fun deletePairSongLocalPlaylist(
+    suspend fun removePairSongFromLocalPlaylist(
         playlistId: Long,
         videoId: String,
-    ) = databaseDao.deletePairSongLocalPlaylist(playlistId, videoId)
+        pairId: Int,
+    ): Boolean = databaseDao.removePairSongFromLocalPlaylist(playlistId, videoId, pairId)
 
     suspend fun getGoogleAccounts() = databaseDao.getAllGoogleAccount()
 

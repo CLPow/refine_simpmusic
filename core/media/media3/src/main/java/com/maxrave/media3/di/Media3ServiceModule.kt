@@ -18,7 +18,9 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.DatabaseProvider
 import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.common.PlaybackException
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
@@ -302,6 +304,9 @@ private fun provideResolvingDataSourceFactory(
         if (!resolved) {
             Logger.e("Stream", "Failed to resolve stream URL for $mediaId")
             if (streamRepository.isPremiumOnly(mediaId)) throw PremiumOnlyException(mediaId)
+            if (streamRepository.failedOnConnection(mediaId)) {
+                throw DataSourceException("No connection while resolving $mediaId", null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)
+            }
             throw java.io.IOException("Failed to resolve stream URL for $mediaId")
         }
         return@Factory dataSpecReturn

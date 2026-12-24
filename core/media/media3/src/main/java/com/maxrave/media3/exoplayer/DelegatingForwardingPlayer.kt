@@ -43,6 +43,8 @@ internal class DelegatingForwardingPlayer(
 
         fun pause()
 
+        fun onStopRequested() {}
+
         fun setPlayWhenReady(playWhenReady: Boolean)
     }
 
@@ -262,6 +264,11 @@ internal class DelegatingForwardingPlayer(
     override fun pause() {
         val nav = playlistNavigationProvider
         if (nav != null) nav.pause() else super.pause()
+    }
+
+    override fun stop() {
+        playlistNavigationProvider?.onStopRequested()
+        super.stop()
     }
 
     override fun setPlayWhenReady(playWhenReady: Boolean) {

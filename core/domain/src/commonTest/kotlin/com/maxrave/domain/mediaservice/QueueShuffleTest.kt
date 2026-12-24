@@ -3,6 +3,7 @@ package com.maxrave.domain.mediaservice
 import com.maxrave.domain.mediaservice.handler.QueueData
 import com.maxrave.domain.mediaservice.player.appendToShuffleOrder
 import com.maxrave.domain.mediaservice.player.queueShuffleOrder
+import com.maxrave.domain.mediaservice.player.removeFromShuffleOrder
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -40,6 +41,12 @@ class QueueShuffleTest {
         val order = listOf(2, 0, 1)
         assertEquals(listOf(2, 0, 1, 3, 4), appendToShuffleOrder(order, previousSize = 3, newSize = 5))
         assertEquals(order, appendToShuffleOrder(order, previousSize = 4, newSize = 5))
+    }
+
+    @Test
+    fun removingASongKeepsTheRestInOrder() {
+        assertEquals(listOf(3, 0, 1, 2), removeFromShuffleOrder(listOf(4, 0, 2, 1, 3), removed = 2))
+        assertEquals(listOf(0), removeFromShuffleOrder(listOf(1, 0), removed = 1))
     }
 
     @Test

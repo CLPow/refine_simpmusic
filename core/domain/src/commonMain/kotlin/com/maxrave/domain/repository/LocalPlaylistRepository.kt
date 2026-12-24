@@ -34,10 +34,12 @@ interface LocalPlaylistRepository {
 
     suspend fun insertPairSongLocalPlaylist(pairSongLocalPlaylist: PairSongLocalPlaylist)
 
-    fun getPlaylistPairSongByListPosition(
+    fun getPlaylistPairSongByRowIds(
         playlistId: Long,
-        listPosition: List<Int>,
+        rowIds: List<Int>,
     ): Flow<List<PairSongLocalPlaylist>?>
+
+    suspend fun getPlaylistRows(playlistId: Long): List<PairSongLocalPlaylist>
 
     fun getPlaylistPairSongByOffset(
         playlistId: Long,
@@ -83,9 +85,10 @@ interface LocalPlaylistRepository {
         filter: FilterState,
     ): Flow<PagingData<Pair<SongEntity, PairSongLocalPlaylist>>>
 
-    suspend fun getFullPlaylistTracks(id: Long): List<SongEntity>
-
-    suspend fun getListTrackVideoId(id: Long): List<String>
+    suspend fun getFullPlaylistTracks(
+        id: Long,
+        filterState: FilterState = FilterState.CustomOrder,
+    ): List<SongEntity>
 
     fun insertLocalPlaylist(
         localPlaylist: LocalPlaylistEntity,
@@ -160,6 +163,7 @@ interface LocalPlaylistRepository {
     fun removeTrackFromLocalPlaylist(
         id: Long,
         song: SongEntity,
+        pairId: Int,
         successMessage: String,
         updatedYtMessage: String,
         errorMessage: String,

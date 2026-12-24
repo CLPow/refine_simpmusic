@@ -34,6 +34,7 @@ import com.maxrave.domain.mediaservice.player.MediaPlayerListener
 import com.maxrave.domain.mediaservice.player.appendToShuffleOrder
 import com.maxrave.domain.mediaservice.player.loudnessGain
 import com.maxrave.domain.mediaservice.player.queueShuffleOrder
+import com.maxrave.domain.mediaservice.player.removeFromShuffleOrder
 import com.maxrave.domain.repository.StreamRepository
 import com.maxrave.logger.Logger
 import com.maxrave.media3.audio.SleepFadeAudioProcessor
@@ -57,6 +58,10 @@ private const val PRECACHE_MAX_AGE_MS = 3 * 60 * 60 * 1000L
 private const val REBUFFER_RESUME_MS = 2_000
 
 private const val MAX_RECOVERIES_PER_TRACK = 4
+
+private const val FOCUS_RETRY_ATTEMPTS = 5
+
+private const val FOCUS_RETRY_DELAY_MS = 1_000L
 
 @SuppressLint("UnsafeOptInUsageError")
 @OptIn(UnstableApi::class)
@@ -173,10 +178,24 @@ internal class ExoPlayerAdapter(
     @Volatile
     private var resumeOnFocusGain = false
 
+    private var focusRetryJob: Job? = null
+
+    private fun notifyStopRequested() {
+        cancelPendingResume()
+        listeners.forEach { it.onPlaybackStopRequested() }
+    }
+
+    override fun cancelPendingResume() {
+        resumeOnFocusGain = false
+    }
+
+    override val isBlockedByCall: Boolean get() = isInCall()
+
     private val audioFocusListener =
         AudioManager.OnAudioFocusChangeListener { focusChange ->
             when (focusChange) {
                 AudioManager.AUDIOFOCUS_GAIN -> {
+                    hasAudioFocus = true
                     ducked = false
                     currentPlayer?.volume = outputVolume()
                     if (resumeOnFocusGain) {
@@ -186,13 +205,17 @@ internal class ExoPlayerAdapter(
                 }
 
                 AudioManager.AUDIOFOCUS_LOSS -> {
-                    resumeOnFocusGain = false
                     hasAudioFocus = false
+                    ducked = false
+                    notifyStopRequested()
                     pause()
                 }
 
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                    resumeOnFocusGain = internalState == InternalState.PLAYING
+                    hasAudioFocus = false
+                    resumeOnFocusGain =
+                        internalState == InternalState.PLAYING ||
+                        (internalState == InternalState.PREPARING && internalPlayWhenReady)
                     pause()
                 }
 
@@ -222,13 +245,51 @@ internal class ExoPlayerAdapter(
         if (hasAudioFocus) return true
         val granted = am.requestAudioFocus(audioFocusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         hasAudioFocus = granted
+        if (granted) {
+            resumeOnFocusGain = false
+            if (ducked) {
+                ducked = false
+                currentPlayer?.volume = outputVolume()
+            }
+        }
         Logger.d(TAG, "requestAudioFocus -> granted=$granted")
         return granted
     }
 
+    @SuppressLint("InlinedApi")
+    private fun isInCall(): Boolean =
+        when (audioManager?.mode) {
+            AudioManager.MODE_IN_CALL,
+            AudioManager.MODE_IN_COMMUNICATION,
+            AudioManager.MODE_RINGTONE,
+            AudioManager.MODE_CALL_SCREENING,
+            AudioManager.MODE_CALL_REDIRECT,
+            AudioManager.MODE_COMMUNICATION_REDIRECT,
+            -> true
+
+            else -> false
+        }
+
+    private fun retryAudioFocusWhilePlaying() {
+        if (hasAudioFocus) return
+        focusRetryJob?.cancel()
+        focusRetryJob =
+            coroutineScope.launch {
+                repeat(FOCUS_RETRY_ATTEMPTS) {
+                    delay(FOCUS_RETRY_DELAY_MS)
+                    if (internalState != InternalState.PLAYING || hasAudioFocus) return@launch
+                    if (isInCall()) {
+                        Logger.w(TAG, "A call started while playing without audio focus; pausing")
+                        pause()
+                        return@launch
+                    }
+                    if (requestAudioFocusInternal()) return@launch
+                }
+            }
+    }
+
     private fun abandonAudioFocusInternal() {
         val am = audioManager ?: return
-        if (!hasAudioFocus) return
         am.abandonAudioFocusRequest(audioFocusRequest)
         hasAudioFocus = false
         resumeOnFocusGain = false
@@ -287,9 +348,15 @@ internal class ExoPlayerAdapter(
 
                 override fun play(): Unit = this@ExoPlayerAdapter.play()
 
-                override fun pause(): Unit = this@ExoPlayerAdapter.pause()
+                override fun pause() {
+                    notifyStopRequested()
+                    this@ExoPlayerAdapter.pause()
+                }
+
+                override fun onStopRequested(): Unit = notifyStopRequested()
 
                 override fun setPlayWhenReady(playWhenReady: Boolean) {
+                    if (!playWhenReady) notifyStopRequested()
                     this@ExoPlayerAdapter.playWhenReady = playWhenReady
                 }
             }
@@ -426,7 +493,11 @@ internal class ExoPlayerAdapter(
             when (internalState) {
                 InternalState.READY, InternalState.ENDED, InternalState.PAUSED -> {
                     currentPlayer?.let { player ->
-                        requestAudioFocusInternal()
+                        if (!requestAudioFocusInternal() && isInCall()) {
+                            Logger.w(TAG, "Play: audio focus refused during a call; staying paused")
+                            internalPlayWhenReady = false
+                            return@launch
+                        }
                         if (internalState == InternalState.ENDED) {
                             Logger.d(TAG, "Play: replaying from the start after end of queue")
                             player.seekTo(0L)
@@ -434,6 +505,7 @@ internal class ExoPlayerAdapter(
                         player.play()
                         transitionToState(InternalState.PLAYING)
                         internalPlayWhenReady = true
+                        retryAudioFocusWhilePlaying()
                     } ?: Logger.w(TAG, "Play called but currentPlayer is null")
                 }
 
@@ -626,7 +698,10 @@ internal class ExoPlayerAdapter(
         }
     }
 
-    override fun setMediaItem(mediaItem: GenericMediaItem) {
+    override fun setMediaItem(
+        mediaItem: GenericMediaItem,
+        startPositionMs: Long,
+    ) {
         coroutineScope.launch {
             currentLoadJob?.cancel()
             cancelPrecaching()
@@ -641,7 +716,7 @@ internal class ExoPlayerAdapter(
             }
 
             notifyTimelineChanged("TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED")
-            loadAndPlayTrackInternal(0, 0, internalPlayWhenReady)
+            loadAndPlayTrackInternal(0, startPositionMs, internalPlayWhenReady)
         }
     }
 
@@ -703,6 +778,7 @@ internal class ExoPlayerAdapter(
 
         coroutineScope.launch {
             val track = playlist.removeAt(index)
+            val nextAfterRemoved = if (internalShuffleModeEnabled) dropFromShuffleOrder(index) else index
 
             precachedPlayers.remove(track.mediaId)?.let { cached ->
                 cleanupPlayerInternal(cached.player)
@@ -716,9 +792,7 @@ internal class ExoPlayerAdapter(
                 }
 
                 index == localCurrentMediaItemIndex -> {
-                    if (localCurrentMediaItemIndex >= playlist.size) {
-                        localCurrentMediaItemIndex = playlist.size - 1
-                    }
+                    localCurrentMediaItemIndex = nextAfterRemoved.coerceAtMost(playlist.size - 1)
                     if (localCurrentMediaItemIndex >= 0) {
                         loadAndPlayTrackInternal(localCurrentMediaItemIndex, 0, internalPlayWhenReady)
                     } else {
@@ -730,10 +804,6 @@ internal class ExoPlayerAdapter(
                     clearPrecacheExceptCurrentInternal()
                     triggerPrecachingInternal()
                 }
-            }
-
-            if (internalShuffleModeEnabled) {
-                createShuffleOrder()
             }
 
             notifyTimelineChanged("TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED")
@@ -1280,11 +1350,16 @@ internal class ExoPlayerAdapter(
                         cachedPosition = startPositionMs
                     }
 
-                    if (shouldPlay) {
-                        requestAudioFocusInternal()
+                    val blockedByCall = shouldPlay && !requestAudioFocusInternal() && isInCall()
+                    if (shouldPlay && !blockedByCall) {
                         player.play()
                         transitionToState(InternalState.PLAYING)
+                        retryAudioFocusWhilePlaying()
                     } else {
+                        if (blockedByCall) {
+                            Logger.w(TAG, "Audio focus refused during a call; loaded paused")
+                            internalPlayWhenReady = false
+                        }
                         player.pause()
                         transitionToState(InternalState.READY)
                     }
@@ -1647,6 +1722,19 @@ internal class ExoPlayerAdapter(
         shuffleOrder.clear()
         shuffleOrder.addAll(appended)
         rebuildShuffleIndices()
+    }
+
+    private fun dropFromShuffleOrder(removed: Int): Int {
+        val position = shuffleOrder.indexOf(removed)
+        val order = removeFromShuffleOrder(shuffleOrder.toList(), removed)
+        if (position < 0 || order.size != playlist.size) {
+            createShuffleOrder()
+            return removed
+        }
+        shuffleOrder.clear()
+        shuffleOrder.addAll(order)
+        rebuildShuffleIndices()
+        return order.getOrNull(position) ?: order.lastOrNull() ?: -1
     }
 
     private fun rebuildShuffleIndices() {

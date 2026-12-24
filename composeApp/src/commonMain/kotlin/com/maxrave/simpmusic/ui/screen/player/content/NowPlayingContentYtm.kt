@@ -1392,6 +1392,10 @@ private fun LyricsTab(
 ) {
     val data = state.screenData.lyricsData
     val lines = data?.lyrics?.lines.orEmpty()
+    if (data == null && state.screenData.lyricsLoading) {
+        YtmGhostList(Modifier.padding(top = 16.dp))
+        return
+    }
     if (data == null || lines.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(stringResource(Res.string.ytm_lyrics_unavailable), style = typo().bodyLarge, color = TextSecondary)

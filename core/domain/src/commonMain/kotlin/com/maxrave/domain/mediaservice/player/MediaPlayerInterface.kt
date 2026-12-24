@@ -35,7 +35,10 @@ interface MediaPlayerInterface {
 
     fun prepare()
 
-    fun setMediaItem(mediaItem: GenericMediaItem)
+    fun setMediaItem(
+        mediaItem: GenericMediaItem,
+        startPositionMs: Long = 0L,
+    )
 
     fun addMediaItem(mediaItem: GenericMediaItem)
 
@@ -99,6 +102,10 @@ interface MediaPlayerInterface {
     fun addListener(listener: MediaPlayerListener)
 
     fun removeListener(listener: MediaPlayerListener)
+
+    fun cancelPendingResume() {}
+
+    val isBlockedByCall: Boolean get() = false
 
     fun release()
 }

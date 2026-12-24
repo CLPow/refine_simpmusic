@@ -102,6 +102,13 @@ internal class SimpleMediaSessionCallback(
 
     init {
         scope.launch { mediaPlayerHandler.controlState.collect { if (it.isPlaying) listeningSession = true } }
+        scope.launch {
+            var wasConnected = false
+            carConnection.connected.collect { connected ->
+                if (wasConnected && !connected) mediaPlayerHandler.cancelAutoResume()
+                wasConnected = connected
+            }
+        }
         ContextCompat.registerReceiver(
             context,
             object : BroadcastReceiver() {
@@ -110,6 +117,7 @@ internal class SimpleMediaSessionCallback(
                     intent: Intent?,
                 ) {
                     listeningSession = false
+                    mediaPlayerHandler.cancelAutoResume()
                 }
             },
             IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
@@ -197,6 +205,10 @@ internal class SimpleMediaSessionCallback(
 
             MEDIA_CUSTOM_COMMAND.REPEAT -> {
                 val player = session.player
+                if (player !is com.maxrave.media3.service.RemoteSessionPlayer) {
+                    scope.launch { mediaPlayerHandler.onPlayerEvent(PlayerEvent.Repeat) }
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
                 player.repeatMode =
                     when (player.repeatMode) {
                         ExoPlayer.REPEAT_MODE_OFF -> ExoPlayer.REPEAT_MODE_ONE
@@ -899,12 +911,13 @@ internal class SimpleMediaSessionCallback(
     @UnstableApi
     private fun stagedQueue(
         mediaSession: MediaSession,
-        fallback: MediaSession.MediaItemsWithStartPosition,
+        startIndex: Int,
+        startPositionMs: Long,
     ): MediaSession.MediaItemsWithStartPosition {
         val player = mediaSession.player
         val items = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
         return if (items.isEmpty()) {
-            fallback
+            MediaSession.MediaItemsWithStartPosition(emptyList(), startIndex, startPositionMs)
         } else {
             MediaSession.MediaItemsWithStartPosition(
                 items,
@@ -922,245 +935,367 @@ internal class SimpleMediaSessionCallback(
         startPositionMs: Long,
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> =
         scope.future {
-            val defaultResult =
-                MediaSession.MediaItemsWithStartPosition(emptyList(), startIndex, startPositionMs)
-            val spoken = mediaItems.firstOrNull()?.requestMetadata?.searchQuery
-            if (!spoken.isNullOrBlank() && mediaItems.first().mediaId.isEmpty()) {
-                val top = searchSongs(spoken, 1).firstOrNull() ?: return@future defaultResult
-                startSongRadio(top)
-                return@future stagedQueue(mediaSession, defaultResult)
+            loadRequested(mediaSession, mediaItems, startIndex, startPositionMs) ?: run {
+                val message = context.getString(R.string.car_nothing_to_play)
+                Logger.w(TAG, "Nothing to play for ${mediaItems.firstOrNull()?.mediaId}")
+                mediaSession.sendError(SessionError(SessionError.ERROR_UNKNOWN, message))
+                throw IllegalStateException(message)
             }
-            val path =
-                mediaItems.firstOrNull()?.mediaId?.split("/")
-                    ?: return@future defaultResult
-            when (path.firstOrNull()) {
-                SONG -> {
-                    val songId = path.getOrNull(1) ?: return@future defaultResult
-                    val firstQueue = songRepository.getSongById(songId).first()?.toTrack() ?: return@future defaultResult
-                    startSongRadio(firstQueue)
-                    stagedQueue(mediaSession, defaultResult)
-                }
+        }
 
-                ONLINE_PLAYLIST -> {
-                    val playlistId = path.getOrNull(1) ?: return@future defaultResult
-                    val songId = path.getOrNull(2) ?: return@future defaultResult
-                    val tracks =
-                        onlinePlaylistCache[playlistId]
-                            ?: playlistRepository
-                                .getPlaylistData(playlistId, context.getString(R.string.view_count))
-                                .lastOrNull()
-                                ?.data
-                                ?.first
-                                ?.tracks
-                                .orEmpty()
-                                .filter { MusicVideoType.isPlayableSong(it.videoType) }
-                                .also { onlinePlaylistCache[playlistId] = it }
-                    val clicked = tracks.firstOrNull { it.videoId == songId } ?: return@future defaultResult
-                    mediaPlayerHandler.setQueueData(
-                        QueueData.Data(
-                            listTracks = ArrayList(tracks),
-                            firstPlayedTrack = clicked,
-                            playlistId = playlistId,
-                            playlistName = clicked.album?.name.orEmpty(),
-                            playlistType = PlaylistType.PLAYLIST,
-                            continuation = null,
-                        ),
-                    )
-                    mediaPlayerHandler.loadMediaItem(clicked, Config.PLAYLIST_CLICK, tracks.indexOf(clicked))
-                    stagedQueue(mediaSession, defaultResult)
-                }
+    private suspend fun playLiked(): Boolean {
+        val songs = songRepository.getLikedSongs().first()
+        val first = songs.firstOrNull()?.toTrack() ?: return false
+        mediaPlayerHandler.setQueueData(
+            QueueData.Data(
+                listTracks = songs.toArrayListTrack(),
+                firstPlayedTrack = first,
+                playlistId = null,
+                playlistName = context.getString(R.string.favorites),
+                playlistType = PlaylistType.LOCAL_PLAYLIST,
+                continuation = null,
+            ),
+        )
+        mediaPlayerHandler.loadMediaItem(first, Config.PLAYLIST_CLICK, 0)
+        return true
+    }
 
-                RESUME -> {
-                    if (!mediaPlayerHandler.restoreQueueAndPlay()) return@future defaultResult
-                    stagedQueue(mediaSession, defaultResult)
-                }
+    private suspend fun loadRequested(
+        mediaSession: MediaSession,
+        mediaItems: List<MediaItem>,
+        startIndex: Int,
+        startPositionMs: Long,
+    ): MediaSession.MediaItemsWithStartPosition? {
+        val item = mediaItems.firstOrNull() ?: return null
+        if (item.mediaId.isEmpty() && item.requestMetadata.mediaUri == null) {
+            val spoken = item.requestMetadata.searchQuery
+            if (spoken.isNullOrBlank()) {
+                if (!mediaPlayerHandler.restoreQueueAndPlay() && !playLiked()) return null
+                return stagedQueue(mediaSession, startIndex, startPositionMs)
+            }
+            val top = searchSongs(spoken, 1).firstOrNull() ?: return null
+            startSongRadio(top)
+            return stagedQueue(mediaSession, startIndex, startPositionMs)
+        }
+        val path =
+            mediaItems.firstOrNull()?.mediaId?.split("/")
+                ?: return null
+        return when (path.firstOrNull()) {
+            SONG -> {
+                val songId = path.getOrNull(1) ?: return null
+                val firstQueue = songRepository.getSongById(songId).first()?.toTrack() ?: return null
+                startSongRadio(firstQueue)
+                stagedQueue(mediaSession, startIndex, startPositionMs)
+            }
 
-                RECENT -> {
-                    val songId = path.getOrNull(1) ?: return@future defaultResult
-                    val recent = recentTracks
-                    val clicked = recent.firstOrNull { it.videoId == songId } ?: return@future defaultResult
-                    val index = recent.indexOf(clicked)
-                    recent.forEach { songRepository.insertSong(it.toSongEntity()).first() }
-                    mediaPlayerHandler.setQueueData(
-                        QueueData.Data(
-                            listTracks = ArrayList(recent),
-                            firstPlayedTrack = clicked,
-                            playlistId = RECENT,
-                            playlistName = context.getString(R.string.recently_played),
-                            playlistType = PlaylistType.PLAYLIST,
-                            continuation = null,
-                        ),
-                    )
-                    mediaPlayerHandler.loadMediaItem(clicked, Config.PLAYLIST_CLICK, index)
-                    stagedQueue(mediaSession, defaultResult)
-                }
-
-                ALBUM -> {
-                    val browseId = path.getOrNull(1) ?: return@future defaultResult
-                    val songId = path.getOrNull(2) ?: return@future defaultResult
-                    val album = albumRepository.getAlbumData(browseId).lastOrNull()?.data
-                    val tracks =
-                        albumCache[browseId]
-                            ?: album?.tracks.orEmpty().also { albumCache[browseId] = it }
-                    val clicked = tracks.firstOrNull { it.videoId == songId } ?: return@future defaultResult
-                    tracks.forEach { songRepository.insertSong(it.toSongEntity()).first() }
-                    mediaPlayerHandler.setQueueData(
-                        QueueData.Data(
-                            listTracks = ArrayList(tracks),
-                            firstPlayedTrack = clicked,
-                            playlistId = album?.audioPlaylistId ?: browseId,
-                            playlistName = album?.title ?: clicked.album?.name.orEmpty(),
-                            playlistType = PlaylistType.PLAYLIST,
-                            continuation = null,
-                        ),
-                    )
-                    mediaPlayerHandler.loadMediaItem(clicked, Config.PLAYLIST_CLICK, tracks.indexOf(clicked))
-                    stagedQueue(mediaSession, defaultResult)
-                }
-
-                RADIO -> {
-                    val videoId = path.getOrNull(1) ?: return@future defaultResult
-                    val radio =
-                        (songRepository.getRadioFromEndpoint(YouTubeWatchEndpoint(videoId = videoId, playlistId = "RDAMVM$videoId")).lastOrNull() as? Resource.Success)
-                            ?.data
-                    val tracks = radio?.first.orEmpty()
-                    val first = tracks.firstOrNull() ?: return@future defaultResult
-                    tracks.forEach { songRepository.insertSong(it.toSongEntity()).first() }
-                    mediaPlayerHandler.setQueueData(
-                        QueueData.Data(
-                            listTracks = ArrayList(tracks),
-                            firstPlayedTrack = first,
-                            playlistId = "RDAMVM$videoId",
-                            playlistName = context.getString(R.string.radio),
-                            playlistType = PlaylistType.RADIO,
-                            continuation = radio?.second,
-                        ),
-                    )
-                    mediaPlayerHandler.loadMediaItem(first, Config.PLAYLIST_CLICK, 0)
-                    stagedQueue(mediaSession, defaultResult)
-                }
-
-                ARTIST -> {
-                    val channelId = path.getOrNull(1) ?: return@future defaultResult
-                    val songId = path.getOrNull(2) ?: return@future defaultResult
-                    val tracks =
-                        artistSongCache[channelId]
-                            ?: artistRepository
-                                .getArtistData(channelId)
-                                .lastOrNull()
-                                ?.data
-                                ?.songs
-                                ?.results
-                                ?.map { it.toTrack() }
-                                .orEmpty()
-                                .also { artistSongCache[channelId] = it }
-                    val clicked = tracks.firstOrNull { it.videoId == songId } ?: return@future defaultResult
-                    tracks.forEach { songRepository.insertSong(it.toSongEntity()).first() }
-                    mediaPlayerHandler.setQueueData(
-                        QueueData.Data(
-                            listTracks = ArrayList(tracks),
-                            firstPlayedTrack = clicked,
-                            playlistId = channelId,
-                            playlistName = clicked.artists?.firstOrNull()?.name.orEmpty(),
-                            playlistType = PlaylistType.PLAYLIST,
-                            continuation = null,
-                        ),
-                    )
-                    mediaPlayerHandler.loadMediaItem(clicked, Config.PLAYLIST_CLICK, tracks.indexOf(clicked))
-                    stagedQueue(mediaSession, defaultResult)
-                }
-
-                FAVORITE -> {
-                    val songId = path.getOrNull(1) ?: return@future defaultResult
-                    val likedSongs = songRepository.getLikedSongs().first()
-                    if (likedSongs.isEmpty()) {
-                        defaultResult
-                    } else {
-                        var index = 0
-                        val clickedSong =
-                            likedSongs
-                                .firstOrNull { it.videoId == songId }
-                                ?.also {
-                                    index = likedSongs.indexOf(it)
-                                }?.toTrack() ?: return@future defaultResult
-                        mediaPlayerHandler.setQueueData(
-                            QueueData.Data(
-                                listTracks = likedSongs.toArrayListTrack(),
-                                firstPlayedTrack = clickedSong,
-                                playlistId = null,
-                                playlistName = context.getString(R.string.favorites),
-                                playlistType = PlaylistType.LOCAL_PLAYLIST,
-                                continuation = null,
-                            ),
-                        )
-                        mediaPlayerHandler.loadMediaItem(
-                            clickedSong,
-                            Config.PLAYLIST_CLICK,
-                            index,
-                        )
-                        stagedQueue(mediaSession, defaultResult)
-                    }
-                }
-
-                DOWNLOADED -> {
-                    val songId = path.getOrNull(1) ?: return@future defaultResult
-                    val downloadedSongs = songRepository.getDownloadedSongs().first().orEmpty()
-                    if (downloadedSongs.isEmpty()) {
-                        defaultResult
-                    } else {
-                        var index = 0
-                        val clickedSong =
-                            downloadedSongs
-                                .firstOrNull { it.videoId == songId }
-                                ?.also {
-                                    index = downloadedSongs.indexOf(it)
-                                }?.toTrack() ?: return@future defaultResult
-                        mediaPlayerHandler.setQueueData(
-                            QueueData.Data(
-                                listTracks = downloadedSongs.toArrayListTrack(),
-                                firstPlayedTrack = clickedSong,
-                                playlistId = null,
-                                playlistName = context.getString(R.string.downloaded),
-                                playlistType = PlaylistType.LOCAL_PLAYLIST,
-                                continuation = null,
-                            ),
-                        )
-                        mediaPlayerHandler.loadMediaItem(
-                            clickedSong,
-                            Config.PLAYLIST_CLICK,
-                            index,
-                        )
-                        stagedQueue(mediaSession, defaultResult)
-                    }
-                }
-
-                PLAYLIST -> {
-                    val songId = path.getOrNull(2) ?: return@future defaultResult
-                    val playlistId = path.getOrNull(1) ?: return@future defaultResult
-                    Logger.d(TAG, "onSetMediaItems playlistId: $playlistId")
-                    var title = ""
-                    val songs =
-                        localPlaylistRepository
-                            .getLocalPlaylist(playlistId.toLong())
+            ONLINE_PLAYLIST -> {
+                val playlistId = path.getOrNull(1) ?: return null
+                val songId = path.getOrNull(2) ?: return null
+                val tracks =
+                    onlinePlaylistCache[playlistId]
+                        ?: playlistRepository
+                            .getPlaylistData(playlistId, context.getString(R.string.view_count))
                             .lastOrNull()
                             ?.data
+                            ?.first
+                            ?.tracks
+                            .orEmpty()
+                            .filter { MusicVideoType.isPlayableSong(it.videoType) }
+                            .also { onlinePlaylistCache[playlistId] = it }
+                val clicked = tracks.firstOrNull { it.videoId == songId } ?: return null
+                mediaPlayerHandler.setQueueData(
+                    QueueData.Data(
+                        listTracks = ArrayList(tracks),
+                        firstPlayedTrack = clicked,
+                        playlistId = playlistId,
+                        playlistName = clicked.album?.name.orEmpty(),
+                        playlistType = PlaylistType.PLAYLIST,
+                        continuation = null,
+                    ),
+                )
+                mediaPlayerHandler.loadMediaItem(clicked, Config.PLAYLIST_CLICK, tracks.indexOf(clicked))
+                stagedQueue(mediaSession, startIndex, startPositionMs)
+            }
+
+            RESUME -> {
+                if (!mediaPlayerHandler.restoreQueueAndPlay()) return null
+                stagedQueue(mediaSession, startIndex, startPositionMs)
+            }
+
+            RECENT -> {
+                val songId = path.getOrNull(1) ?: return null
+                val recent = recentTracks
+                val clicked = recent.firstOrNull { it.videoId == songId } ?: return null
+                val index = recent.indexOf(clicked)
+                recent.forEach { songRepository.insertSong(it.toSongEntity()).first() }
+                mediaPlayerHandler.setQueueData(
+                    QueueData.Data(
+                        listTracks = ArrayList(recent),
+                        firstPlayedTrack = clicked,
+                        playlistId = RECENT,
+                        playlistName = context.getString(R.string.recently_played),
+                        playlistType = PlaylistType.PLAYLIST,
+                        continuation = null,
+                    ),
+                )
+                mediaPlayerHandler.loadMediaItem(clicked, Config.PLAYLIST_CLICK, index)
+                stagedQueue(mediaSession, startIndex, startPositionMs)
+            }
+
+            ALBUM -> {
+                val browseId = path.getOrNull(1) ?: return null
+                val songId = path.getOrNull(2) ?: return null
+                val album = albumRepository.getAlbumData(browseId).lastOrNull()?.data
+                val tracks =
+                    albumCache[browseId]
+                        ?: album?.tracks.orEmpty().also { albumCache[browseId] = it }
+                val clicked = tracks.firstOrNull { it.videoId == songId } ?: return null
+                tracks.forEach { songRepository.insertSong(it.toSongEntity()).first() }
+                mediaPlayerHandler.setQueueData(
+                    QueueData.Data(
+                        listTracks = ArrayList(tracks),
+                        firstPlayedTrack = clicked,
+                        playlistId = album?.audioPlaylistId ?: browseId,
+                        playlistName = album?.title ?: clicked.album?.name.orEmpty(),
+                        playlistType = PlaylistType.PLAYLIST,
+                        continuation = null,
+                    ),
+                )
+                mediaPlayerHandler.loadMediaItem(clicked, Config.PLAYLIST_CLICK, tracks.indexOf(clicked))
+                stagedQueue(mediaSession, startIndex, startPositionMs)
+            }
+
+            RADIO -> {
+                val videoId = path.getOrNull(1) ?: return null
+                val radio =
+                    (songRepository.getRadioFromEndpoint(YouTubeWatchEndpoint(videoId = videoId, playlistId = "RDAMVM$videoId")).lastOrNull() as? Resource.Success)
+                        ?.data
+                val tracks = radio?.first.orEmpty()
+                val first = tracks.firstOrNull() ?: return null
+                tracks.forEach { songRepository.insertSong(it.toSongEntity()).first() }
+                mediaPlayerHandler.setQueueData(
+                    QueueData.Data(
+                        listTracks = ArrayList(tracks),
+                        firstPlayedTrack = first,
+                        playlistId = "RDAMVM$videoId",
+                        playlistName = context.getString(R.string.radio),
+                        playlistType = PlaylistType.RADIO,
+                        continuation = radio?.second,
+                    ),
+                )
+                mediaPlayerHandler.loadMediaItem(first, Config.PLAYLIST_CLICK, 0)
+                stagedQueue(mediaSession, startIndex, startPositionMs)
+            }
+
+            ARTIST -> {
+                val channelId = path.getOrNull(1) ?: return null
+                val songId = path.getOrNull(2) ?: return null
+                val tracks =
+                    artistSongCache[channelId]
+                        ?: artistRepository
+                            .getArtistData(channelId)
+                            .lastOrNull()
+                            ?.data
+                            ?.songs
+                            ?.results
+                            ?.map { it.toTrack() }
+                            .orEmpty()
+                            .also { artistSongCache[channelId] = it }
+                val clicked = tracks.firstOrNull { it.videoId == songId } ?: return null
+                tracks.forEach { songRepository.insertSong(it.toSongEntity()).first() }
+                mediaPlayerHandler.setQueueData(
+                    QueueData.Data(
+                        listTracks = ArrayList(tracks),
+                        firstPlayedTrack = clicked,
+                        playlistId = channelId,
+                        playlistName = clicked.artists?.firstOrNull()?.name.orEmpty(),
+                        playlistType = PlaylistType.PLAYLIST,
+                        continuation = null,
+                    ),
+                )
+                mediaPlayerHandler.loadMediaItem(clicked, Config.PLAYLIST_CLICK, tracks.indexOf(clicked))
+                stagedQueue(mediaSession, startIndex, startPositionMs)
+            }
+
+            FAVORITE -> {
+                val songId = path.getOrNull(1) ?: return null
+                val likedSongs = songRepository.getLikedSongs().first()
+                if (likedSongs.isEmpty()) {
+                    null
+                } else {
+                    var index = 0
+                    val clickedSong =
+                        likedSongs
+                            .firstOrNull { it.videoId == songId }
                             ?.also {
-                                title = it.title
-                            }?.tracks
-                            ?.let {
-                                songRepository.getSongsByListVideoId(it)
-                            }?.lastOrNull()
-                    Logger.w(TAG, "onSetMediaItems songs: $songs")
+                                index = likedSongs.indexOf(it)
+                            }?.toTrack() ?: return null
+                    mediaPlayerHandler.setQueueData(
+                        QueueData.Data(
+                            listTracks = likedSongs.toArrayListTrack(),
+                            firstPlayedTrack = clickedSong,
+                            playlistId = null,
+                            playlistName = context.getString(R.string.favorites),
+                            playlistType = PlaylistType.LOCAL_PLAYLIST,
+                            continuation = null,
+                        ),
+                    )
+                    mediaPlayerHandler.loadMediaItem(
+                        clickedSong,
+                        Config.PLAYLIST_CLICK,
+                        index,
+                    )
+                    stagedQueue(mediaSession, startIndex, startPositionMs)
+                }
+            }
+
+            DOWNLOADED -> {
+                val songId = path.getOrNull(1) ?: return null
+                val downloadedSongs = songRepository.getDownloadedSongs().first().orEmpty()
+                if (downloadedSongs.isEmpty()) {
+                    null
+                } else {
+                    var index = 0
+                    val clickedSong =
+                        downloadedSongs
+                            .firstOrNull { it.videoId == songId }
+                            ?.also {
+                                index = downloadedSongs.indexOf(it)
+                            }?.toTrack() ?: return null
+                    mediaPlayerHandler.setQueueData(
+                        QueueData.Data(
+                            listTracks = downloadedSongs.toArrayListTrack(),
+                            firstPlayedTrack = clickedSong,
+                            playlistId = null,
+                            playlistName = context.getString(R.string.downloaded),
+                            playlistType = PlaylistType.LOCAL_PLAYLIST,
+                            continuation = null,
+                        ),
+                    )
+                    mediaPlayerHandler.loadMediaItem(
+                        clickedSong,
+                        Config.PLAYLIST_CLICK,
+                        index,
+                    )
+                    stagedQueue(mediaSession, startIndex, startPositionMs)
+                }
+            }
+
+            PLAYLIST -> {
+                val songId = path.getOrNull(2) ?: return null
+                val playlistId = path.getOrNull(1) ?: return null
+                Logger.d(TAG, "onSetMediaItems playlistId: $playlistId")
+                var title = ""
+                val songs =
+                    localPlaylistRepository
+                        .getLocalPlaylist(playlistId.toLong())
+                        .lastOrNull()
+                        ?.data
+                        ?.also {
+                            title = it.title
+                        }?.tracks
+                        ?.let {
+                            songRepository.getSongsByListVideoId(it)
+                        }?.lastOrNull()
+                Logger.w(TAG, "onSetMediaItems songs: $songs")
+                if (songs.isNullOrEmpty()) {
+                    null
+                } else {
+                    var index = 0
+                    val clickedSong =
+                        songs
+                            .firstOrNull { it.videoId == songId }
+                            ?.also {
+                                index = songs.indexOf(it)
+                            }?.toTrack() ?: return null
+                    mediaPlayerHandler.setQueueData(
+                        QueueData.Data(
+                            listTracks = songs.toArrayListTrack(),
+                            firstPlayedTrack = clickedSong,
+                            playlistId = playlistId,
+                            playlistName = "${
+                                context.getString(
+                                    R.string.playlists,
+                                )
+                            } \"${title}\"",
+                            playlistType = PlaylistType.LOCAL_PLAYLIST,
+                            continuation = null,
+                        ),
+                    )
+                    mediaPlayerHandler.loadMediaItem(
+                        clickedSong,
+                        Config.PLAYLIST_CLICK,
+                        index,
+                    )
+                    stagedQueue(mediaSession, startIndex, startPositionMs)
+                }
+            }
+
+            HOME -> {
+                val type = path.getOrNull(2) ?: return null
+                val shelfTitle = path.getOrNull(1)?.let(Uri::decode)
+                val content = listHomeItem.find { it.title == shelfTitle }?.contents
+                if (type == SONG) {
+                    val songId = path.getOrNull(3) ?: return null
+                    val songs =
+                        content
+                            ?.filter {
+                                !it?.videoId.isNullOrEmpty() &&
+                                    (MusicVideoType.isPlayableSong(it?.videoType) || MusicVideoType.isOfficialVideo(it?.videoType))
+                            }?.mapNotNull { it?.toTrack() }
                     if (songs.isNullOrEmpty()) {
-                        defaultResult
+                        null
                     } else {
+                        songs.forEach {
+                            songRepository.insertSong(it.toSongEntity()).first()
+                        }
+                        val firstQueue = songs.firstOrNull { it.videoId == songId } ?: return null
+                        mediaPlayerHandler.setQueueData(
+                            QueueData.Data(
+                                listTracks = songs,
+                                firstPlayedTrack = firstQueue,
+                                playlistId = "RDAMVM$songId",
+                                playlistName = "\"${firstQueue.title}\" Radio",
+                                playlistType = PlaylistType.RADIO,
+                                continuation = null,
+                            ),
+                        )
+                        mediaPlayerHandler.loadMediaItem(
+                            firstQueue,
+                            Config.SONG_CLICK,
+                            0,
+                        )
+                        stagedQueue(mediaSession, startIndex, startPositionMs)
+                    }
+                } else if (type == PLAYLIST) {
+                    val songId = path.getOrNull(4) ?: return null
+                    val playlistId = path.getOrNull(3) ?: return null
+                    Logger.d(TAG, "onSetMediaItems playlistId: $playlistId")
+                    val playlistEntity = playlistRepository.getPlaylist(playlistId).first()
+                    Logger.w(TAG, "onSetMediaItems playlistEntity: $playlistEntity")
+                    val tracks = playlistEntity?.tracks
+                    if (tracks.isNullOrEmpty()) {
+                        null
+                    } else if (tracks.isNotEmpty()) {
+                        val songs =
+                            tracks
+                                .let {
+                                    songRepository
+                                        .getSongsByListVideoId(tracks)
+                                        .first()
+                                        .sortedBy {
+                                            tracks.indexOf(it.videoId)
+                                        }.also {
+                                            Logger.w(TAG, "onSetMediaItems list songs: $it")
+                                        }
+                                }
                         var index = 0
                         val clickedSong =
                             songs
                                 .firstOrNull { it.videoId == songId }
                                 ?.also {
                                     index = songs.indexOf(it)
-                                }?.toTrack() ?: return@future defaultResult
+                                }?.toTrack() ?: return null
                         mediaPlayerHandler.setQueueData(
                             QueueData.Data(
                                 listTracks = songs.toArrayListTrack(),
@@ -1170,7 +1305,7 @@ internal class SimpleMediaSessionCallback(
                                     context.getString(
                                         R.string.playlists,
                                     )
-                                } \"${title}\"",
+                                } \"${playlistEntity.title}\"",
                                 playlistType = PlaylistType.LOCAL_PLAYLIST,
                                 continuation = null,
                             ),
@@ -1180,108 +1315,20 @@ internal class SimpleMediaSessionCallback(
                             Config.PLAYLIST_CLICK,
                             index,
                         )
-                        stagedQueue(mediaSession, defaultResult)
-                    }
-                }
-
-                HOME -> {
-                    val type = path.getOrNull(2) ?: return@future defaultResult
-                    val shelfTitle = path.getOrNull(1)?.let(Uri::decode)
-                    val content = listHomeItem.find { it.title == shelfTitle }?.contents
-                    if (type == SONG) {
-                        val songId = path.getOrNull(3) ?: return@future defaultResult
-                        val songs =
-                            content
-                                ?.filter {
-                                    !it?.videoId.isNullOrEmpty() &&
-                                        (MusicVideoType.isPlayableSong(it?.videoType) || MusicVideoType.isOfficialVideo(it?.videoType))
-                                }?.mapNotNull { it?.toTrack() }
-                        if (songs.isNullOrEmpty()) {
-                            defaultResult
-                        } else {
-                            songs.forEach {
-                                songRepository.insertSong(it.toSongEntity()).first()
-                            }
-                            val firstQueue = songs.firstOrNull { it.videoId == songId } ?: return@future defaultResult
-                            mediaPlayerHandler.setQueueData(
-                                QueueData.Data(
-                                    listTracks = songs,
-                                    firstPlayedTrack = firstQueue,
-                                    playlistId = "RDAMVM$songId",
-                                    playlistName = "\"${firstQueue.title}\" Radio",
-                                    playlistType = PlaylistType.RADIO,
-                                    continuation = null,
-                                ),
-                            )
-                            mediaPlayerHandler.loadMediaItem(
-                                firstQueue,
-                                Config.SONG_CLICK,
-                                0,
-                            )
-                            stagedQueue(mediaSession, defaultResult)
-                        }
-                    } else if (type == PLAYLIST) {
-                        val songId = path.getOrNull(4) ?: return@future defaultResult
-                        val playlistId = path.getOrNull(3) ?: return@future defaultResult
-                        Logger.d(TAG, "onSetMediaItems playlistId: $playlistId")
-                        val playlistEntity = playlistRepository.getPlaylist(playlistId).first()
-                        Logger.w(TAG, "onSetMediaItems playlistEntity: $playlistEntity")
-                        val tracks = playlistEntity?.tracks
-                        if (tracks.isNullOrEmpty()) {
-                            defaultResult
-                        } else if (tracks.isNotEmpty()) {
-                            val songs =
-                                tracks
-                                    .let {
-                                        songRepository
-                                            .getSongsByListVideoId(tracks)
-                                            .first()
-                                            .sortedBy {
-                                                tracks.indexOf(it.videoId)
-                                            }.also {
-                                                Logger.w(TAG, "onSetMediaItems list songs: $it")
-                                            }
-                                    }
-                            var index = 0
-                            val clickedSong =
-                                songs
-                                    .firstOrNull { it.videoId == songId }
-                                    ?.also {
-                                        index = songs.indexOf(it)
-                                    }?.toTrack() ?: return@future defaultResult
-                            mediaPlayerHandler.setQueueData(
-                                QueueData.Data(
-                                    listTracks = songs.toArrayListTrack(),
-                                    firstPlayedTrack = clickedSong,
-                                    playlistId = playlistId,
-                                    playlistName = "${
-                                        context.getString(
-                                            R.string.playlists,
-                                        )
-                                    } \"${playlistEntity.title}\"",
-                                    playlistType = PlaylistType.LOCAL_PLAYLIST,
-                                    continuation = null,
-                                ),
-                            )
-                            mediaPlayerHandler.loadMediaItem(
-                                clickedSong,
-                                Config.PLAYLIST_CLICK,
-                                index,
-                            )
-                            stagedQueue(mediaSession, defaultResult)
-                        } else {
-                            defaultResult
-                        }
+                        stagedQueue(mediaSession, startIndex, startPositionMs)
                     } else {
-                        return@future defaultResult
+                        null
                     }
-                }
-
-                else -> {
-                    defaultResult
+                } else {
+                    return null
                 }
             }
+
+            else -> {
+                null
+            }
         }
+    }
 
     private fun drawableUri(
         @DrawableRes id: Int,

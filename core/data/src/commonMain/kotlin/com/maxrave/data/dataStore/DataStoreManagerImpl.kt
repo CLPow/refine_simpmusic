@@ -169,11 +169,6 @@ internal class DataStoreManagerImpl(
 
     override val skipSilent: Flow<String> = flowOf(FALSE)
 
-    override val saveStateOfPlayback: Flow<String> =
-        settingsDataStore.data.map { preferences ->
-            preferences[SAVE_STATE_OF_PLAYBACK] ?: FALSE
-        }
-
     override val shuffleKey: Flow<String> =
         settingsDataStore.data.map { preferences ->
             preferences[SHUFFLE_KEY] ?: FALSE
@@ -571,7 +566,6 @@ internal class DataStoreManagerImpl(
         val QUALITY = stringPreferencesKey("quality")
         val DOWNLOAD_QUALITY = stringPreferencesKey("download_quality")
         val VIDEO_DOWNLOAD_QUALITY = stringPreferencesKey("video_download_quality")
-        val SAVE_STATE_OF_PLAYBACK = stringPreferencesKey("save_state_of_playback")
         val RECENT_SONG_MEDIA_ID_KEY = stringPreferencesKey("recent_song_media_id")
         val RECENT_SONG_POSITION_KEY = stringPreferencesKey("recent_song_position")
         val SHUFFLE_KEY = stringPreferencesKey("shuffle_key")

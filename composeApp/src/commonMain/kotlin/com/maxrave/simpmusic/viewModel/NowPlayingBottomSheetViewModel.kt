@@ -222,6 +222,11 @@ class NowPlayingBottomSheetViewModel(
         viewModelScope.launch {
             when (ev) {
                 is NowPlayingBottomSheetUIEvent.DeleteFromPlaylist -> {
+                    val pair =
+                        localPlaylistRepository.getPlaylistPairOfSong(ev.playlistId, ev.videoId).lastOrNull() ?: run {
+                            makeToast(getString(Res.string.error_occurred))
+                            return@launch
+                        }
                     localPlaylistRepository
                         .removeTrackFromLocalPlaylist(
                             id = ev.playlistId,
@@ -230,6 +235,7 @@ class NowPlayingBottomSheetViewModel(
                                     makeToast(getString(Res.string.error_occurred))
                                     return@launch
                                 },
+                            pairId = pair.id,
                             successMessage = getString(Res.string.delete_song_from_playlist),
                             updatedYtMessage = getString(Res.string.removed_from_YouTube_playlist),
                             errorMessage = getString(Res.string.error_occurred),
@@ -419,7 +425,7 @@ class NowPlayingBottomSheetViewModel(
                                 }
 
                                 else -> {
-                                    makeToast(res.message ?: getString(Res.string.error))
+                                    makeToast(getString(Res.string.error_occurred))
                                 }
                             }
                         }

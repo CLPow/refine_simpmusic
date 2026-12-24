@@ -264,7 +264,7 @@ fun LocalPlaylistScreen(
     }
 
     var currentItem by remember {
-        mutableStateOf<SongEntity?>(null)
+        mutableStateOf<Pair<SongEntity, PairSongLocalPlaylist>?>(null)
     }
 
     var itemBottomSheetShow by remember {
@@ -298,18 +298,17 @@ fun LocalPlaylistScreen(
         }
     }
 
-    val onPlaylistItemClick: (videoId: String) -> Unit = { videoId ->
+    val onPlaylistItemClick: (Pair<SongEntity, PairSongLocalPlaylist>) -> Unit = { (song, pair) ->
         viewModel.onUIEvent(
             LocalPlaylistUIEvent.ItemClick(
-                videoId = videoId,
+                videoId = song.videoId,
+                pairId = pair.id,
             ),
         )
     }
-    val onItemMoreClick: (videoId: String) -> Unit = { videoId ->
-        currentItem = trackPagingItems.itemSnapshotList.findLast { it?.first?.videoId == videoId }?.first
-        if (currentItem != null) {
-            itemBottomSheetShow = true
-        }
+    val onItemMoreClick: (Pair<SongEntity, PairSongLocalPlaylist>) -> Unit = {
+        currentItem = it
+        itemBottomSheetShow = true
     }
     val onPlaylistMoreClick: () -> Unit = {
         playlistBottomSheetShow = true
@@ -324,7 +323,6 @@ fun LocalPlaylistScreen(
     LaunchedEffect(key1 = id) {
         if (id != uiState.id) {
             Logger.w("PlaylistScreen", "new id: $id")
-            viewModel.setOffset(0)
             viewModel.removeListSuggestion()
             viewModel.updatePlaylistState(id, true)
             delay(100)
@@ -539,9 +537,10 @@ fun LocalPlaylistScreen(
         // peek(), not get(): a key lookup must not make Paging load pages.
         items(count = trackPagingItems.itemCount, key = { index ->
             val item = trackPagingItems.peek(index)
-            if (item == null) "placeholder_$index" else item.first.videoId + "_" + item.second.position
+            if (item == null) "placeholder_$index" else "row_${item.second.id}"
         }) { index ->
-            val item = trackPagingItems[index]?.first
+            val row = trackPagingItems[index]
+            val item = row?.first
             if (item != null) {
                 val content = @Composable { mod: Modifier ->
                     if (playingTrack?.videoId == item.videoId && isPlaying) {
@@ -550,10 +549,10 @@ fun LocalPlaylistScreen(
                             isPlaying = true,
                             shouldShowDragHandle = changingOrder,
                             songEntity = item,
-                            onMoreClickListener = { onItemMoreClick(it) },
+                            onMoreClickListener = { onItemMoreClick(row) },
                             onClickListener = {
                                 Logger.w("PlaylistScreen", "index: $index")
-                                onPlaylistItemClick(it)
+                                onPlaylistItemClick(row)
                             },
                             onAddToQueue = {
                                 sharedViewModel.addListToQueue(
@@ -572,10 +571,10 @@ fun LocalPlaylistScreen(
                             isPlaying = false,
                             shouldShowDragHandle = changingOrder,
                             songEntity = item,
-                            onMoreClickListener = { onItemMoreClick(it) },
+                            onMoreClickListener = { onItemMoreClick(row) },
                             onClickListener = {
                                 Logger.w("PlaylistScreen", "index: $index")
-                                onPlaylistItemClick(it)
+                                onPlaylistItemClick(row)
                             },
                             onAddToQueue = {
                                 sharedViewModel.addListToQueue(
@@ -740,9 +739,9 @@ fun LocalPlaylistScreen(
         )
     }
     if (itemBottomSheetShow && currentItem != null) {
-        val track = currentItem ?: return
+        val (track, pair) = currentItem ?: return
         NowPlayingBottomSheet(
-            onDelete = { viewModel.deleteItem(uiState.id, track) },
+            onDelete = { viewModel.deleteItem(uiState.id, track, pair) },
             onDismiss = {
                 itemBottomSheetShow = false
                 currentItem = null
@@ -915,14 +914,15 @@ fun LocalPlaylistScreen(
             LazyColumn(modifier = Modifier.weight(1f)) {
                 items(
                     searchResults,
-                    key = { (song, pair) -> song.videoId + "_" + pair.position },
-                ) { (song, _) ->
+                    key = { (_, pair) -> pair.id },
+                ) { row ->
+                    val song = row.first
                     SongFullWidthItems(
                         forceDark = true,
                         isPlaying = playingTrack?.videoId == song.videoId && isPlaying,
                         songEntity = song,
-                        onMoreClickListener = { onItemMoreClick(it) },
-                        onClickListener = { onPlaylistItemClick(it) },
+                        onMoreClickListener = { onItemMoreClick(row) },
+                        onClickListener = { onPlaylistItemClick(row) },
                         onAddToQueue = { sharedViewModel.addListToQueue(arrayListOf(song.toTrack())) },
                         selectionMode = selectionState.isActive,
                         isSelected = selectionState.isSelected(song.videoId),

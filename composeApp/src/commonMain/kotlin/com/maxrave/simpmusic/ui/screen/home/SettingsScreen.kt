@@ -96,6 +96,7 @@ import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.audio_quality
 import simpmusic.composeapp.generated.resources.cancel
 import simpmusic.composeapp.generated.resources.ytm_about
+import simpmusic.composeapp.generated.resources.ytm_based_on
 import simpmusic.composeapp.generated.resources.ytm_app_version
 import simpmusic.composeapp.generated.resources.ytm_autoplay
 import simpmusic.composeapp.generated.resources.ytm_autoplay_summary
@@ -468,6 +469,9 @@ fun SettingScreen(
                     SettingRow(title = stringResource(Res.string.ytm_licenses), summary = stringResource(Res.string.ytm_licenses_summary)) { showLicenses = true }
                     SettingRow(title = stringResource(Res.string.ytm_source_code), summary = "github.com/CLPow/refine_simpmusic") {
                         openUrl("https://github.com/CLPow/refine_simpmusic")
+                    }
+                    SettingRow(title = stringResource(Res.string.ytm_based_on), summary = "github.com/maxrave-dev/SimpMusic") {
+                        openUrl("https://github.com/maxrave-dev/SimpMusic")
                     }
                     val crashLog = remember { readCrashLog() }
                     if (!crashLog.isNullOrBlank()) {

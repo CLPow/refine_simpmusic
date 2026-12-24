@@ -16,6 +16,7 @@ import com.maxrave.domain.mediaservice.player.MediaPlayerListener
 import com.maxrave.domain.mediaservice.player.appendToShuffleOrder
 import com.maxrave.domain.mediaservice.player.loudnessGain
 import com.maxrave.domain.mediaservice.player.queueShuffleOrder
+import com.maxrave.domain.mediaservice.player.removeFromShuffleOrder
 import com.maxrave.domain.repository.StreamRepository
 import com.maxrave.logger.Logger
 import com.simpmusic.media_jvm.download.getDownloadPath
@@ -410,7 +411,10 @@ class MpvPlayerAdapter(
         }
     }
 
-    override fun setMediaItem(mediaItem: GenericMediaItem) {
+    override fun setMediaItem(
+        mediaItem: GenericMediaItem,
+        startPositionMs: Long,
+    ) {
         coroutineScope.launch {
             currentLoadJob?.cancel()
             cancelPrecaching()
@@ -425,7 +429,7 @@ class MpvPlayerAdapter(
             }
 
             notifyTimelineChanged("TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED")
-            loadAndPlayTrackInternal(0, 0, internalPlayWhenReady)
+            loadAndPlayTrackInternal(0, startPositionMs, internalPlayWhenReady)
         }
     }
 
@@ -486,6 +490,7 @@ class MpvPlayerAdapter(
         coroutineScope.launch {
             if (index !in playlist.indices) return@launch
             val track = playlist.removeAt(index)
+            val nextAfterRemoved = if (internalShuffleModeEnabled) dropFromShuffleOrder(index) else index
 
             precachedPlayers.remove(track.mediaId)?.let { cached ->
                 cleanupPlayerInternal(cached.player)
@@ -499,9 +504,7 @@ class MpvPlayerAdapter(
                 }
 
                 index == localCurrentMediaItemIndex -> {
-                    if (localCurrentMediaItemIndex >= playlist.size) {
-                        localCurrentMediaItemIndex = playlist.size - 1
-                    }
+                    localCurrentMediaItemIndex = nextAfterRemoved.coerceAtMost(playlist.size - 1)
                     if (localCurrentMediaItemIndex >= 0) {
                         loadAndPlayTrackInternal(localCurrentMediaItemIndex, 0, internalPlayWhenReady)
                     } else {
@@ -513,10 +516,6 @@ class MpvPlayerAdapter(
                     clearPrecacheExceptCurrentInternal()
                     triggerPrecachingInternal()
                 }
-            }
-
-            if (internalShuffleModeEnabled) {
-                createShuffleOrder()
             }
 
             notifyTimelineChanged("TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED")
@@ -1481,6 +1480,19 @@ class MpvPlayerAdapter(
         shuffleOrder.clear()
         shuffleOrder.addAll(appended)
         rebuildShuffleIndices()
+    }
+
+    private fun dropFromShuffleOrder(removed: Int): Int {
+        val position = shuffleOrder.indexOf(removed)
+        val order = removeFromShuffleOrder(shuffleOrder.toList(), removed)
+        if (position < 0 || order.size != playlist.size) {
+            createShuffleOrder()
+            return removed
+        }
+        shuffleOrder.clear()
+        shuffleOrder.addAll(order)
+        rebuildShuffleIndices()
+        return order.getOrNull(position) ?: order.lastOrNull() ?: -1
     }
 
     private fun rebuildShuffleIndices() {

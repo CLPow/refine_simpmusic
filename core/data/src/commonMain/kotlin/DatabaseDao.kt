@@ -1,3 +1,4 @@
+import com.maxrave.data.repository.withoutOneCopy
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -575,16 +576,16 @@ interface DatabaseDao {
     @Insert(onConflict = OnConflictStrategy.Companion.REPLACE)
     suspend fun insertPairSongLocalPlaylist(pairSongLocalPlaylist: PairSongLocalPlaylist)
 
-    @Query("SELECT * FROM pair_song_local_playlist WHERE songId = :videoId AND playlistId = :localPlaylistId LIMIT 1")
+    @Query("SELECT * FROM pair_song_local_playlist WHERE songId = :videoId AND playlistId = :localPlaylistId ORDER BY id DESC LIMIT 1")
     suspend fun getPlaylistPairOfSong(
         videoId: String,
         localPlaylistId: Long,
-    ): PairSongLocalPlaylist
+    ): PairSongLocalPlaylist?
 
-    @Query("SELECT * FROM pair_song_local_playlist WHERE playlistId = :playlistId AND position in (:positionList)")
-    suspend fun getPlaylistPairSongByListPosition(
+    @Query("SELECT * FROM pair_song_local_playlist WHERE playlistId = :playlistId AND id IN (:rowIds)")
+    suspend fun getPlaylistPairSongByRowIds(
         playlistId: Long,
-        positionList: List<Int>,
+        rowIds: List<Int>,
     ): List<PairSongLocalPlaylist>
 
     @Query(
@@ -691,13 +692,32 @@ interface DatabaseDao {
         offset: Int,
     ): List<PairSongLocalPlaylist>
 
-    @Query(
-        "DELETE FROM pair_song_local_playlist WHERE songId = :videoId AND playlistId = :playlistId",
-    )
-    suspend fun deletePairSongLocalPlaylist(
+    @Query("DELETE FROM pair_song_local_playlist WHERE id = :pairId AND playlistId = :playlistId AND songId = :videoId")
+    suspend fun deletePairSongLocalPlaylistRow(
         playlistId: Long,
         videoId: String,
-    )
+        pairId: Int,
+    ): Int
+
+    @Query("SELECT COUNT(*) FROM pair_song_local_playlist WHERE playlistId = :playlistId AND songId = :videoId")
+    suspend fun countPairsOfSong(
+        playlistId: Long,
+        videoId: String,
+    ): Int
+
+    @Transaction
+    suspend fun removePairSongFromLocalPlaylist(
+        playlistId: Long,
+        videoId: String,
+        pairId: Int,
+    ): Boolean {
+        if (deletePairSongLocalPlaylistRow(playlistId, videoId, pairId) == 0) return false
+        val left = countPairsOfSong(playlistId, videoId)
+        val tracks = getLocalPlaylist(playlistId)?.tracks ?: return true
+        val next = tracks.withoutOneCopy(videoId, left)
+        if (next != tracks) updateLocalPlaylistTracks(next, playlistId)
+        return true
+    }
 
     @Insert(onConflict = OnConflictStrategy.Companion.REPLACE)
     suspend fun insertGoogleAccount(googleAccountEntity: GoogleAccountEntity): Long

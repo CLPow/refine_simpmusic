@@ -68,7 +68,7 @@ interface MediaPlayerHandler {
         to: Int,
     )
 
-    fun shufflePlaylist(randomTrackIndex: Int = 0)
+    fun shufflePlaylist(firstRowId: Int)
 
     fun loadMore()
 
@@ -141,6 +141,8 @@ interface MediaPlayerHandler {
     fun mayBeRestoreQueue()
 
     suspend fun restoreQueueAndPlay(): Boolean
+
+    fun cancelAutoResume() {}
 
     suspend fun loadSnapshot(snapshot: PlaybackSnapshot): Boolean
 

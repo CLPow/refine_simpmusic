@@ -94,6 +94,8 @@ import simpmusic.composeapp.generated.resources.ytm_song_added_to_queue
 import simpmusic.composeapp.generated.resources.ytm_songs_added_to_queue
 import simpmusic.composeapp.generated.resources.added_to_youtube_liked
 import simpmusic.composeapp.generated.resources.error
+import simpmusic.composeapp.generated.resources.error_occurred
+import simpmusic.composeapp.generated.resources.ytm_radio_failed
 import simpmusic.composeapp.generated.resources.removed_from_youtube_liked
 import simpmusic.composeapp.generated.resources.shared
 import simpmusic.composeapp.generated.resources.updated
@@ -216,6 +218,8 @@ class SharedViewModel(
     private var _nowPlayingState = MutableStateFlow<NowPlayingTrackState?>(null)
     val nowPlayingState: StateFlow<NowPlayingTrackState?> = _nowPlayingState
 
+    private val metadataRequested = mutableSetOf<String>()
+
     fun getQueueDataState() = mediaPlayerHandler.queueData
 
     private var _controllerState =
@@ -270,12 +274,13 @@ class SharedViewModel(
                             log("Timeline job ${(it.first.total.toString() + it.second.songEntity?.videoId).hashCode()}")
                             val nowPlaying = it.second
                             val timeline = it.first
-                            if (timeline.total > 0 && nowPlaying.songEntity != null) {
-                                nowPlaying.songEntity?.let { song ->
-                                    if (nowPlayingScreenData.value.lyricsData == null) {
-                                        Logger.w(tag, "Get lyrics from format")
-                                        getLyricsFromFormat(nowPlaying.mediaItem.isVideo(), song, (timeline.total / 1000).toInt())
-                                    }
+                            val song = nowPlaying.songEntity
+                            if (timeline.total > 0 && song != null) {
+                                val durationSeconds = song.durationSeconds.takeIf { s -> s > 0 } ?: (timeline.total / 1000).toInt()
+                                if (!metadataRequested.add("${song.videoId}:$durationSeconds")) return@collectLatest
+                                if (nowPlayingScreenData.value.lyricsData == null) {
+                                    Logger.w(tag, "Get lyrics from format")
+                                    getLyricsFromFormat(nowPlaying.mediaItem.isVideo(), song, durationSeconds)
                                 }
                             }
                         }
@@ -307,6 +312,7 @@ class SharedViewModel(
                     it.songEntity?.videoId
                 }.collectLatest { state ->
                     Logger.w(tag, "NowPlayingState is $state")
+                    metadataRequested.clear()
                     _nowPlayingState.value = state
 
                     val metadataDurationMs = (state.songEntity?.durationSeconds ?: 0).toLong() * 1000L
@@ -326,6 +332,7 @@ class SharedViewModel(
                                 isVideo = false,
                                 thumbnailURL = null,
                                 lyricsData = null,
+                                lyricsLoading = seededTotal > 0L,
                                 songInfoData = null,
                                 playlistName =
                                     mediaPlayerHandler.queueData.value
@@ -473,11 +480,15 @@ class SharedViewModel(
         }
     }
 
+    private var likeStatusJob: Job? = null
+
     private fun getLikeStatus(videoId: String?) {
-        viewModelScope.launch {
+        likeStatusJob?.cancel()
+        likeStatusJob = viewModelScope.launch {
             if (videoId != null) {
                 _likeStatus.value = false
                 songRepository.getLikeStatus(videoId).collectLatest { status ->
+                    if (mediaPlayerHandler.nowPlayingState.value.mediaItem.mediaId != videoId) return@collectLatest
                     _likeStatus.value = status
                     val id = videoId.removePrefix(MERGING_DATA_TYPE.VIDEO)
                     if (status && !mediaPlayerHandler.controlState.value.isLiked) {
@@ -642,7 +653,7 @@ class SharedViewModel(
 
                         else -> {
                             log("Load shared media item error: ${response.message}", LogLevel.WARN)
-                            makeToast("${getString(Res.string.error)}: ${response.message}")
+                            makeToast(getString(Res.string.error_occurred))
                         }
                     }
                 }
@@ -951,6 +962,7 @@ class SharedViewModel(
     ) {
         lyricsJob?.cancel()
         lyricsVideoId = song.videoId
+        _nowPlayingScreenData.update { it.copy(lyricsLoading = true) }
         lyricsJob = viewModelScope.launch {
             val videoId = song.videoId
             log("Get Lyrics From Format for $videoId", LogLevel.WARN)
@@ -978,6 +990,7 @@ class SharedViewModel(
                 artist = artist ?: "",
                 duration = duration,
             )
+            _nowPlayingScreenData.update { it.copy(lyricsLoading = false) }
         }
     }
 
@@ -1250,7 +1263,8 @@ class SharedViewModel(
             val result = songRepository.getRadioFromEndpoint(endpoint).firstOrNull()
             val tracks = result?.data?.first.orEmpty()
             if (result !is Resource.Success || tracks.isEmpty()) {
-                makeToast(result?.message ?: "Couldn't start this radio")
+                Logger.w(tag, "Radio failed: ${result?.message}")
+                makeToast(getString(Res.string.ytm_radio_failed))
                 return@launch
             }
             setQueueData(
@@ -1342,6 +1356,7 @@ data class NowPlayingScreenData(
     val isExplicit: Boolean = false,
     val thumbnailURL: String?,
     val lyricsData: LyricsData? = null,
+    val lyricsLoading: Boolean = false,
     val songInfoData: SongInfoEntity? = null,
     val bitmap: ImageBitmap? = null,
 ) {
