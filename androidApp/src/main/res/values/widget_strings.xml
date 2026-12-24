@@ -16,4 +16,12 @@
     <string name="widget_liked">Liked</string>
     <string name="widget_play">Play</string>
     <string name="widget_pause">Pause</string>
+    <string name="widget_crossroads_label">Crossroads</string>
+    <string name="widget_crossroads_description">Choose where the music goes next: four songs around the one playing, each in its own direction</string>
+    <string name="widget_words_label">Tap the Words</string>
+    <string name="widget_words_description">Live lyrics you can control: tap a line to jump there</string>
+    <string name="widget_words_none">No timed lyrics for this song</string>
+    <string name="widget_words_idle">Play a song to see its words here</string>
+    <string name="widget_up_next">Up next</string>
+    <string name="widget_play_again">Play again</string>
 </resources>

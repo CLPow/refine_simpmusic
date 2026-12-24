@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_card" android:clipToOutline="true" tools:ignore="UnusedAttribute">
+<ImageView android:id="@+id/words_background" android:layout_width="match_parent" android:layout_height="match_parent" android:contentDescription="@null" android:src="@drawable/widget_words_card" />
+<LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+<ListView android:id="@+id/words_list" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:clipToPadding="false" android:divider="@null" android:fadingEdgeLength="28dp" android:listSelector="@android:color/transparent" android:paddingTop="8dp" android:requiresFadingEdge="vertical" android:scrollbars="none" android:visibility="gone" />
+<TextView android:id="@+id/words_empty" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical" android:paddingStart="18dp" android:paddingEnd="18dp" android:text="@string/widget_words_idle" android:textColor="#CCFFFFFF" android:textSize="18sp" />
+<LinearLayout android:layout_width="match_parent" android:layout_height="52dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="16dp" android:paddingEnd="8dp" android:paddingBottom="6dp">
+<LinearLayout android:id="@+id/words_song" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center_vertical" android:orientation="horizontal">
+<ImageView android:id="@+id/words_art" android:layout_width="34dp" android:layout_height="34dp" android:background="@drawable/widget_preview_round16" android:backgroundTint="#33FFFFFF" android:clipToOutline="true" android:contentDescription="@null" android:scaleType="centerCrop" tools:ignore="UnusedAttribute" />
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:orientation="vertical">
+<TextView android:id="@+id/words_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:shadowColor="#99000000" android:shadowDy="1" android:shadowRadius="4" android:textColor="#FFFFFFFF" android:textSize="14sp" android:textStyle="bold" />
+<TextView android:id="@+id/words_artist" android:layout_width="wrap_content" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:shadowColor="#99000000" android:shadowDy="1" android:shadowRadius="4" android:textColor="#CCFFFFFF" android:textSize="12sp" />
+</LinearLayout>
+</LinearLayout>
+<ImageView android:id="@+id/words_play" android:layout_width="46dp" android:layout_height="46dp" android:contentDescription="@string/widget_play" android:padding="8dp" android:src="@drawable/rounded_play_arrow_24" android:tint="#FFFFFFFF" />
+</LinearLayout>
+</LinearLayout>
+</FrameLayout>

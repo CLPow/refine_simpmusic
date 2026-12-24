@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Shader
+import android.os.PowerManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.sp
@@ -19,14 +20,18 @@ import coil3.request.allowHardware
 import coil3.toBitmap
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.viewModel.SharedViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -40,13 +45,13 @@ object WidgetUpdater : KoinComponent {
     private val sharedViewModel by inject<SharedViewModel>()
 
     private data class PlaybackSignature(
+        val videoId: String?,
         val title: String,
         val artist: String,
         val thumbnail: String?,
         val isPlaying: Boolean,
         val isLiked: Boolean,
-        val hasNext: Boolean,
-        val hasPrevious: Boolean,
+        val lines: Int,
     )
 
     @OptIn(FlowPreview::class)
@@ -54,30 +59,83 @@ object WidgetUpdater : KoinComponent {
         if (!started.compareAndSet(false, true)) return
         val appContext = context.applicationContext
         scope.launch {
-            combine(sharedViewModel.nowPlayingScreenData, sharedViewModel.controllerState) { screen, controller ->
+            combine(
+                sharedViewModel.nowPlayingScreenData,
+                sharedViewModel.controllerState,
+                WidgetState.player.nowPlaying,
+            ) { screen, controller, item ->
                 PlaybackSignature(
+                    videoId = item?.mediaId,
                     title = screen.nowPlayingTitle,
                     artist = screen.artistName,
                     thumbnail = screen.thumbnailURL,
                     isPlaying = controller.isPlaying,
                     isLiked = controller.isLiked,
-                    hasNext = controller.isNextAvailable,
-                    hasPrevious = controller.isPreviousAvailable,
+                    lines = screen.lyricsData?.lyrics?.lines?.size ?: 0,
                 )
             }.distinctUntilChanged()
-                .drop(1)
                 .debounce(UPDATE_DEBOUNCE_MS)
-                .collect { signature ->
-                    try {
-                        TurntableWidget().updateAll(appContext)
-                    } catch (e: Exception) {
-                        Logger.w("WidgetUpdater", "Widget update failed: ${e.message}")
-                    }
+                .collectLatest { signature ->
+                    val turning = WidgetState.turningTo?.videoId
+                    if (turning != null && turning != signature.videoId) delay(TURN_TIMEOUT_MS)
+                    WidgetState.turningTo = null
+                    updateAll(appContext)
+                    if (signature.isPlaying) followWords(appContext)
                 }
         }
     }
 
+    fun refresh(context: Context) {
+        val appContext = context.applicationContext
+        ensureStarted(appContext)
+        scope.launch { updateAll(appContext) }
+    }
+
+    private suspend fun updateAll(context: Context) {
+        attempt("classic") { TurntableWidget().updateAll(context) }
+        attempt("words") { WordsWidget.show(context) }
+        attempt("crossroads") {
+            if (CrossroadsWidget.ids(context).isEmpty()) return@attempt
+            CrossroadsWidget.show(context)
+            val seed = WidgetState.song()?.videoId ?: return@attempt
+            if (WidgetState.knownRoads(seed) == null) {
+                delay(ROADS_DELAY_MS)
+                WidgetState.loadRoads(seed)
+                CrossroadsWidget.show(context)
+            }
+        }
+    }
+
+    private suspend fun followWords(context: Context) {
+        if (WordsWidget.ids(context).isEmpty()) return
+        val lines = WordsWidget.lines()
+        if (lines.isEmpty()) return
+        val power = context.getSystemService(PowerManager::class.java)
+        while (currentCoroutineContext().isActive) {
+            delay(WORDS_TICK_MS)
+            if (!power.isInteractive) continue
+            val line = lines.lineAt(WidgetState.position())
+            if (line >= 0 && line != WordsWidget.shownLine) attempt("words") { WordsWidget.showLine(context, line) }
+        }
+    }
+
+    private suspend fun attempt(
+        widget: String,
+        block: suspend () -> Unit,
+    ) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w("WidgetUpdater", "$widget widget update failed: ${e.message}")
+        }
+    }
+
     private const val UPDATE_DEBOUNCE_MS = 400L
+    private const val TURN_TIMEOUT_MS = 8_000L
+    private const val ROADS_DELAY_MS = 1_200L
+    private const val WORDS_TICK_MS = 200L
 }
 
 internal object WidgetStyle {
@@ -103,7 +161,7 @@ internal suspend fun Context.loadWidgetArtwork(
 }
 
 private object WidgetArtCache {
-    private const val MAX_ENTRIES = 12
+    private const val MAX_ENTRIES = 24
     private val mutex = Mutex()
     private val entries = LinkedHashMap<String, Bitmap>(MAX_ENTRIES, 0.75f, true)
 

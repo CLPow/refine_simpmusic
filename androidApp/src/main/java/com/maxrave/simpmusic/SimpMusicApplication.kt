@@ -24,8 +24,7 @@ import com.maxrave.data.di.loader.loadAllModules
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.di.viewModelModule
 import com.maxrave.simpmusic.update.UpdateCheckWorker
-import com.maxrave.simpmusic.ui.widget.TurntableWidget
-import androidx.glance.appwidget.updateAll
+import com.maxrave.simpmusic.ui.widget.WidgetUpdater
 import com.maxrave.simpmusic.utils.NetworkFirstInterceptor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -71,7 +70,7 @@ class SimpMusicApplication :
         runCatching { NewReleaseWorker.schedule(this) }
 
         applicationScope.launch {
-            runCatching { TurntableWidget().updateAll(this@SimpMusicApplication) }
+            WidgetUpdater.refresh(this@SimpMusicApplication)
         }
 
         applicationScope.launch {

@@ -116,6 +116,7 @@ dependencies {
 
     implementation(libs.glance)
     implementation(libs.glance.appwidget)
+    implementation(libs.core.remoteviews)
     implementation(libs.glance.material3)
 
     implementation(projects.composeApp)
