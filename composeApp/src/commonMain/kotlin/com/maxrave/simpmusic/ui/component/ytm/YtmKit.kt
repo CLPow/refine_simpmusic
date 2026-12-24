@@ -1,5 +1,18 @@
 package com.maxrave.simpmusic.ui.component.ytm
 
+import simpmusic.composeapp.generated.resources.ytm_downloads
+import simpmusic.composeapp.generated.resources.ytm_switch_account
+import simpmusic.composeapp.generated.resources.ytm_recap
+import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDynamicPlaylistDestination
+import com.maxrave.simpmusic.ui.navigation.destination.home.RecapDestination
+import com.maxrave.simpmusic.ui.icon.PeopleAlt
+import com.maxrave.simpmusic.ui.icon.FastRewind
+import com.maxrave.simpmusic.ui.icon.Download
+import com.maxrave.simpmusic.ui.icon.Close
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.material3.BottomSheetDefaults
 import com.maxrave.simpmusic.ui.component.RefineControlButton
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -342,6 +355,8 @@ fun AccountMenuSheet(
     val signedIn = !name.isNullOrBlank()
     val expired by accountRepository.signInExpired.collectAsStateWithLifecycle()
     var confirmSignOut by remember { mutableStateOf(false) }
+    var showAccounts by remember { mutableStateOf(false) }
+    val wide = LocalWideLayout.current
     val accounts by settingsViewModel.googleAccounts.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { settingsViewModel.getAllGoogleAccount() }
     if (confirmSignOut) {
@@ -362,10 +377,22 @@ fun AccountMenuSheet(
     }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        modifier = if (wide) Modifier else Modifier.fillMaxSize(),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Ytm.Surface,
+        shape = if (wide) BottomSheetDefaults.ExpandedShape else RectangleShape,
+        containerColor = if (wide) Ytm.Surface else Ytm.Background,
         dragHandle = null,
     ) {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+        if (!wide) {
+            Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onDismiss) {
+                    Icon(SimpIcons.Close, contentDescription = stringResource(Res.string.ytm_back), tint = Color.White)
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(Res.string.ytm_account), style = typo().titleLarge.copy(fontSize = 20.sp), color = Color.White)
+            }
+        }
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             AccountAvatar(size = 40.dp, onClick = null)
             Spacer(Modifier.width(16.dp))
@@ -386,11 +413,22 @@ fun AccountMenuSheet(
             }
         }
         HorizontalDivider(color = Ytm.MenuDivider)
+        AccountMenuRow(SimpIcons.Download, stringResource(Res.string.ytm_downloads)) {
+            onDismiss()
+            navController.navigate(LibraryDynamicPlaylistDestination(type = "downloaded")) { launchSingleTop = true }
+        }
         AccountMenuRow(SimpIcons.History, stringResource(Res.string.ytm_history)) {
             onDismiss()
             navController.navigate(RecentlySongsDestination) { launchSingleTop = true }
         }
-        accounts.data.orEmpty().filter { !it.isUsed }.forEach { account ->
+        AccountMenuRow(SimpIcons.FastRewind, stringResource(Res.string.ytm_recap)) {
+            onDismiss()
+            navController.navigate(RecapDestination) { launchSingleTop = true }
+        }
+        if (signedIn && !expired) {
+            AccountMenuRow(SimpIcons.PeopleAlt, stringResource(Res.string.ytm_switch_account)) { showAccounts = !showAccounts }
+        }
+        if (showAccounts || expired) accounts.data.orEmpty().filter { !it.isUsed }.forEach { account ->
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -408,7 +446,7 @@ fun AccountMenuSheet(
                 }
             }
         }
-        AccountMenuRow(
+        if (showAccounts || !signedIn || expired) AccountMenuRow(
             SimpIcons.PersonAdd,
             stringResource(if (signedIn && !expired) Res.string.ytm_add_account else Res.string.ytm_sign_in),
         ) {
@@ -423,6 +461,7 @@ fun AccountMenuSheet(
             AccountMenuRow(SimpIcons.Logout, stringResource(Res.string.ytm_sign_out)) { confirmSignOut = true }
         }
         Spacer(Modifier.height(24.dp))
+        }
     }
 }
 

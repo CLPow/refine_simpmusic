@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic
 
+import com.maxrave.simpmusic.update.NewReleaseWorker
 import android.annotation.SuppressLint
 import android.app.Application
 import android.database.CursorWindow
@@ -67,6 +68,7 @@ class SimpMusicApplication :
 
         WorkManager.initialize(this, workConfig)
         runCatching { UpdateCheckWorker.schedule(this) }
+        runCatching { NewReleaseWorker.schedule(this) }
 
         applicationScope.launch {
             runCatching { TurntableWidget().updateAll(this@SimpMusicApplication) }

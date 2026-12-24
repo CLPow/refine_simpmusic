@@ -1,5 +1,7 @@
 package com.maxrave.simpmusic.ui.navigation.graph
 
+import com.maxrave.simpmusic.ui.screen.home.RecapScreen
+import com.maxrave.simpmusic.ui.navigation.destination.home.RecapDestination
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
@@ -19,6 +21,12 @@ fun NavGraphBuilder.homeScreenGraph(
 ) {
     composable<RecentlySongsDestination> {
         RecentlySongsScreen(
+            navController = navController,
+            innerPadding = innerPadding,
+        )
+    }
+    composable<RecapDestination> {
+        RecapScreen(
             navController = navController,
             innerPadding = innerPadding,
         )

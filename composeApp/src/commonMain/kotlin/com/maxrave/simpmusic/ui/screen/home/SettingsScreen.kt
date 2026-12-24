@@ -1,5 +1,21 @@
 package com.maxrave.simpmusic.ui.screen.home
 
+import simpmusic.composeapp.generated.resources.ytm_download_wifi_only_summary
+import simpmusic.composeapp.generated.resources.ytm_download_wifi_only
+import simpmusic.composeapp.generated.resources.ytm_new_releases_summary
+import simpmusic.composeapp.generated.resources.ytm_new_releases
+import simpmusic.composeapp.generated.resources.ytm_notifications
+import simpmusic.composeapp.generated.resources.ytm_recap_summary
+import simpmusic.composeapp.generated.resources.ytm_recap
+import com.maxrave.simpmusic.ui.navigation.destination.home.RecapDestination
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateColorAsState
 import simpmusic.composeapp.generated.resources.ytm_save
 import simpmusic.composeapp.generated.resources.ytm_rc_forget_body
 import simpmusic.composeapp.generated.resources.ytm_rc_forget_title
@@ -36,8 +52,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -177,6 +191,7 @@ enum class SettingsCategory(
     Playback("playback", Res.string.ytm_playback),
     DataSaving("data_saving", Res.string.ytm_data_saving),
     Downloads("downloads", Res.string.ytm_downloads_storage),
+    Notifications("notifications", Res.string.ytm_notifications),
     Privacy("privacy", Res.string.ytm_privacy),
     About("about", Res.string.ytm_about),
     ;
@@ -192,10 +207,15 @@ fun SettingsHomeScreen(
     innerPadding: PaddingValues = PaddingValues(),
 ) {
     Column(Modifier.fillMaxSize().background(Ytm.Background)) {
-        YtmTopBar(navController = navController, title = stringResource(Res.string.ytm_settings), onBack = { navController.navigateUp() }, showActions = false)
-        LazyColumn(Modifier.fillMaxSize()) {
-            items(SettingsCategory.entries) { category ->
-                SettingRow(title = stringResource(category.title)) {
+        YtmTopBar(navController = navController, title = stringResource(Res.string.ytm_settings), onBack = { navController.navigateUp() }, background = Ytm.Background, showActions = false)
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = innerPadding.calculateBottomPadding())) {
+            item {
+                SettingRow(title = stringResource(Res.string.ytm_recap), summary = stringResource(Res.string.ytm_recap_summary), divider = false) {
+                    navController.navigate(RecapDestination) { launchSingleTop = true }
+                }
+            }
+            items(SettingsCategory.entries.filter { it != SettingsCategory.Notifications || getPlatform() == Platform.Android }) { category ->
+                SettingRow(title = stringResource(category.title), divider = false) {
                     navController.navigate(SettingsCategoryDestination(category = category.key)) { launchSingleTop = true }
                 }
             }
@@ -258,8 +278,8 @@ fun SettingScreen(
     val shareCrashLog = stringResource(Res.string.ytm_share_crash_log)
 
     Column(Modifier.fillMaxSize().background(Ytm.Background)) {
-        YtmTopBar(navController = navController, title = stringResource(category.title), onBack = { navController.navigateUp() }, showActions = false)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        YtmTopBar(navController = navController, title = stringResource(category.title), onBack = { navController.navigateUp() }, background = Ytm.Background, showActions = false)
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = innerPadding.calculateBottomPadding())) {
             when (category) {
                 SettingsCategory.General -> {
                     SwitchRow(
@@ -412,6 +432,16 @@ fun SettingScreen(
                                 viewModel.setDownloadQuality(options[it])
                             }
                     }
+                    if (getPlatform() == Platform.Android) {
+                        val downloadWifiOnly by dataStoreManager.getString(DataStoreManager.DOWNLOAD_WIFI_ONLY).collectAsStateWithLifecycle(null)
+                        SwitchRow(
+                            title = stringResource(Res.string.ytm_download_wifi_only),
+                            summary = stringResource(Res.string.ytm_download_wifi_only_summary),
+                            checked = downloadWifiOnly == DataStoreManager.TRUE,
+                        ) { enabled ->
+                            scope.launch { dataStoreManager.putString(DataStoreManager.DOWNLOAD_WIFI_ONLY, if (enabled) DataStoreManager.TRUE else DataStoreManager.FALSE) }
+                        }
+                    }
                     SettingRow(title = stringResource(Res.string.ytm_downloads), summary = stringResource(Res.string.ytm_using_space, formatBytes(downloadedSize)))
                     SettingRow(title = stringResource(Res.string.ytm_clear_downloads), summary = stringResource(Res.string.ytm_clear_downloads_summary)) {
                         confirm = ConfirmDialog(clearDownloadsConfirm, clearDownloadsConfirmBody) { viewModel.clearDownloadedCache() }
@@ -433,6 +463,16 @@ fun SettingScreen(
                             }
                     }
                 }
+                SettingsCategory.Notifications -> {
+                    val newReleases by dataStoreManager.getString(DataStoreManager.NEW_RELEASE_ALERTS).collectAsStateWithLifecycle(null)
+                    SwitchRow(
+                        title = stringResource(Res.string.ytm_new_releases),
+                        summary = stringResource(Res.string.ytm_new_releases_summary),
+                        checked = newReleases != DataStoreManager.FALSE,
+                    ) { enabled ->
+                        scope.launch { dataStoreManager.putString(DataStoreManager.NEW_RELEASE_ALERTS, if (enabled) DataStoreManager.TRUE else DataStoreManager.FALSE) }
+                    }
+                }
                 SettingsCategory.Privacy -> {
                     SwitchRow(
                         title = stringResource(Res.string.ytm_pause_history),
@@ -450,7 +490,7 @@ fun SettingScreen(
                             pingStatusText(ping, signInExpired),
                             style = typo().bodySmall,
                             color = Ytm.TextSecondary,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                         )
                     }
                     SettingRow(title = stringResource(Res.string.ytm_clear_history), summary = stringResource(Res.string.ytm_clear_history_summary)) {
@@ -626,20 +666,37 @@ private fun SettingRow(
     title: String,
     summary: String? = null,
     enabled: Boolean = true,
+    divider: Boolean = true,
     onClick: (() -> Unit)? = null,
 ) {
     Column(
         Modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 24.dp, vertical = 14.dp),
     ) {
         Text(title, style = typo().bodyLarge.copy(fontSize = 16.sp), color = if (enabled) Color.White else Ytm.TextSecondary)
         if (!summary.isNullOrBlank()) {
             Text(summary, style = typo().bodyMedium, color = Ytm.TextSecondary)
         }
     }
+    if (divider) HorizontalDivider(color = Ytm.Divider)
 }
+
+@Composable
+private fun YtmSwitch(checked: Boolean) {
+    val position by animateFloatAsState(if (checked) 1f else 0f)
+    val track by animateColorAsState(if (checked) YtmSwitchBlue.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.3f))
+    val thumb by animateColorAsState(if (checked) YtmSwitchBlue else Color(0xFFECECEC))
+    Canvas(Modifier.size(width = 36.dp, height = 20.dp)) {
+        val height = 14.dp.toPx()
+        drawRoundRect(track, topLeft = Offset(0f, (size.height - height) / 2), size = Size(size.width, height), cornerRadius = CornerRadius(height / 2))
+        val radius = size.height / 2
+        drawCircle(thumb, radius, Offset(radius + (size.width - radius * 2) * position, radius))
+    }
+}
+
+private val YtmSwitchBlue = Color(0xFF3EA6FF)
 
 @Composable
 private fun SwitchRow(
@@ -653,7 +710,7 @@ private fun SwitchRow(
         Modifier
             .fillMaxWidth()
             .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 24.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -663,19 +720,9 @@ private fun SwitchRow(
             }
         }
         Spacer(Modifier.width(16.dp))
-        Switch(
-            checked = checked,
-            onCheckedChange = null,
-            enabled = enabled,
-            colors =
-                SwitchDefaults.colors(
-                    checkedThumbColor = Color.Black,
-                    checkedTrackColor = Color.White,
-                    uncheckedThumbColor = Ytm.TextSecondary,
-                    uncheckedTrackColor = Ytm.Raised,
-                ),
-        )
+        YtmSwitch(checked)
     }
+    HorizontalDivider(color = Ytm.Divider)
 }
 
 private const val SONG_CACHE_BUDGET_BYTES = 1024L * 1024 * 1024

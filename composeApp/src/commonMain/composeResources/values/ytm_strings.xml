@@ -30,12 +30,12 @@
     <string name="ytm_general">General</string>
     <string name="ytm_playback">Playback</string>
     <string name="ytm_data_saving">Data saving</string>
-    <string name="ytm_downloads_storage">Downloads &amp; storage</string>
+    <string name="ytm_downloads_storage">Downloads and storage</string>
     <string name="ytm_privacy">Privacy &amp; data</string>
     <string name="ytm_about">About Refine Music</string>
     <string name="ytm_settings">Settings</string>
     <string name="ytm_restricted_mode">Restricted mode</string>
-    <string name="ytm_restricted_mode_summary">Hides songs that may contain mature content</string>
+    <string name="ytm_restricted_mode_summary">Filter mature content</string>
     <string name="ytm_location">Location</string>
     <string name="ytm_start_on_boot">Start on boot</string>
     <string name="ytm_start_on_boot_summary">Open in the tray when you sign in to Windows</string>
@@ -329,4 +329,16 @@
     <string name="ytm_sleep_end_of_episode">End of episode</string>
     <string name="ytm_sleep_timer_end_of_episode">Sleep timer: end of episode</string>
     <string name="ytm_disliked">Disliked</string>
+    <string name="ytm_recap">Your Recap</string>
+    <string name="ytm_recap_summary">Your top songs, artists and genres from YouTube Music</string>
+    <string name="ytm_recap_sign_in">Sign in to see your Recap.</string>
+    <string name="ytm_recap_elsewhere">Your Recap isn't available here right now. You can see it in YouTube Music.</string>
+    <string name="ytm_recap_open">Open in YouTube Music</string>
+    <string name="ytm_switch_account">Switch account</string>
+    <string name="ytm_notifications">Notifications</string>
+    <string name="ytm_new_releases">New releases</string>
+    <string name="ytm_new_releases_summary">Get notified when artists you follow release something new</string>
+    <string name="ytm_new_release_from">New from %1$s</string>
+    <string name="ytm_download_wifi_only">Download via Wi-Fi only</string>
+    <string name="ytm_download_wifi_only_summary">Downloads wait for Wi-Fi or unmetered data</string>
 </resources>
