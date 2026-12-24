@@ -671,7 +671,6 @@ class SharedViewModel(
         index: Int? = null,
     ) {
         viewModelScope.launch {
-            mediaPlayerHandler.clearMediaItems()
             songRepository.insertSong(track.toSongEntity()).lastOrNull()?.let {
                 println("insertSong: $it")
                 songRepository

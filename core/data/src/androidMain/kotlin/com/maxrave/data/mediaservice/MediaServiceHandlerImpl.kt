@@ -800,7 +800,6 @@ internal class MediaServiceHandlerImpl(
                                     continuation = data.second,
                                 ),
                             )
-                            clearMediaItems()
                             currentSong.durationSeconds.let {
                                 songRepository.updateDurationSeconds(it, currentSong.videoId)
                             }
@@ -986,9 +985,7 @@ internal class MediaServiceHandlerImpl(
         playWhenReady: Boolean,
         positionMs: Long,
     ) {
-        player.clearMediaItems()
         player.setMediaItem(mediaItem, positionMs)
-        player.prepare()
         player.playWhenReady = playWhenReady
     }
 
@@ -1026,7 +1023,6 @@ internal class MediaServiceHandlerImpl(
                 songRepository.insertSong(firstPlayedTrack.toSongEntity()).collect {
                     Logger.w(TAG, "Inserted song: ${firstPlayedTrack.title}")
                 }
-                clearMediaItems()
                 firstPlayedTrack.durationSeconds?.let {
                     songRepository.updateDurationSeconds(it, firstPlayedTrack.videoId)
                 }
@@ -1899,7 +1895,6 @@ internal class MediaServiceHandlerImpl(
         songRepository.insertSong(track.toSongEntity()).singleOrNull()?.let {
             Logger.d(TAG, "Inserted song: ${track.title}")
         }
-        clearMediaItems()
         track.durationSeconds?.let {
             songRepository.updateDurationSeconds(it, track.videoId)
         }

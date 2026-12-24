@@ -720,6 +720,7 @@ internal class ExoPlayerAdapter(
             }
 
             notifyTimelineChanged("TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED")
+            if (!isCastActive) transitionToState(InternalState.PREPARING)
             loadAndPlayTrackInternal(0, startPositionMs, internalPlayWhenReady)
         }
     }
